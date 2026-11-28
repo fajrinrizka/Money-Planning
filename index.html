@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#059669" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <title>Tabungan Ber-2 • Rizka & Ayang (2026–2027)</title>
+  <title>Tabungan Ber-2 • Perencanaan Keuangan Pasangan</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -54,7 +54,7 @@
   <!-- Container Utama Mobile-First -->
   <div id="app" class="max-w-md mx-auto min-h-screen bg-[#fffdfb] shadow-xl relative flex flex-col border-x border-rose-100/70">
 
-    <!-- TOP BAR: Logo Kucing Pastel, Switcher Tahun (2027 vs 2026) & Profil Aktif -->
+    <!-- TOP BAR: Logo Kucing Pastel, Switcher Tahun & Profil Aktif -->
     <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-rose-100 px-3.5 py-2.5 space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 min-w-0">
@@ -91,13 +91,13 @@
         </button>
       </div>
 
-      <!-- SELECTOR TAHUN MENCOLOK (PERENCANAAN 2027 vs DATA 2026) -->
-      <div class="grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-xl text-[11px] font-extrabold">
-        <button onclick="setSelectedYear(2027)" id="yearBtn2027" class="py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 bg-emerald-600 text-white shadow-2xs">
-          <span>✨ Perencanaan 2027</span>
-        </button>
-        <button onclick="setSelectedYear(2026)" id="yearBtn2026" class="py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900">
-          <span>📒 Data 2026</span>
+      <!-- SELECTOR TAHUN (PERENCANAAN 2027 vs DATA 2026 + TAMBAH TAHUN) -->
+      <div class="flex items-center gap-1.5">
+        <div id="yearSelectorBar" class="flex-1 grid grid-cols-2 gap-1.5 bg-slate-100/90 p-1 rounded-xl text-[11px] font-extrabold">
+          <!-- Dirender dinamis -->
+        </div>
+        <button onclick="openAddYearModal()" class="shrink-0 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold active:scale-95 transition" title="Tambah Tahun Perencanaan">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
         </button>
       </div>
     </header>
@@ -156,7 +156,7 @@
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // =========================================================================
-    // 1. KONSTANTA BULAN, SIKLUS GAJI TGL 25 & DATA PINJAMAN EXCEL
+    // 1. KONSTANTA BULAN, SIKLUS GAJI TGL 25 & STATE KOSONG (AMAN DI-HOST)
     // =========================================================================
     const MONTHS = [
       'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -173,174 +173,69 @@
 
     const LOAN_STATUS_META = {
       counted: {
-        label: 'Masuk Hitungan Bulanan Rizka',
+        label: 'Putih — Masuk Hitungan Bulanan',
         short: 'Masuk Bulanan',
         bg: 'bg-white border-slate-200',
         badge: 'bg-slate-100 text-slate-700 border-slate-200'
       },
       excluded: {
-        label: 'Tidak Masuk Hitungan Rizka (Tanggungan Ayang)',
-        short: 'Tanggungan Ayang',
+        label: 'Oranye — Tidak Masuk Hitungan Utama (Tanggungan Pasangan)',
+        short: 'Tidak Masuk Hitungan',
         bg: 'bg-orange-50/95 border-orange-200',
         badge: 'bg-orange-100 text-orange-800 border-orange-300'
       },
       daily: {
-        label: 'Bayar Sendiri Pake Daily',
+        label: 'Kuning — Bayar Sendiri Pake Daily',
         short: 'Pake Daily',
         bg: 'bg-amber-50/95 border-amber-200',
         badge: 'bg-amber-100 text-amber-800 border-amber-300'
       },
       paid: {
-        label: 'Lunas',
+        label: 'Hijau — Lunas',
         short: 'Lunas',
         bg: 'bg-emerald-50/95 border-emerald-200',
         badge: 'bg-emerald-100 text-emerald-800 border-emerald-300'
       }
     };
 
-    // Data Pinjaman Online persis sesuai Excel (lintas tahun 2026 -> 2027)
-    // startYear & startMonthIdx (0=Jan..11=Des): cicilan pertama ditagih mulai bulan berikut setelah tanggal pinjam
-    const INITIAL_LOANS = [
-      { id: 'ln-1', date: '20 Mei 2026', dueDate: '20 Feb 2027', startYear: 2026, startMonthIdx: 5, tenor: 9, total: 5000000, monthly: 708889, platform: 'easycash', status: 'counted', note: 'mas nya ayang', owner: 'Rizka' },
-      { id: 'ln-2', date: '28 Mei 2026', dueDate: '28 Feb 2027', startYear: 2026, startMonthIdx: 5, tenor: 9, total: 2000000, monthly: 286494, platform: 'shopee', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-3', date: '30 Mei 2026', dueDate: '30 Feb 2027', startYear: 2026, startMonthIdx: 5, tenor: 9, total: 2000000, monthly: 283111, platform: 'easycash', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-4', date: '07 Juni 2026', dueDate: '07 Juni 2027', startYear: 2026, startMonthIdx: 6, tenor: 12, total: 1000000, monthly: 123351, platform: 'Shopee', status: 'excluded', note: 'ayang', owner: 'Ayang' },
-      { id: 'ln-5', date: '26 Juni 2026', dueDate: '26 Juni 2027', startYear: 2026, startMonthIdx: 6, tenor: 12, total: 2500000, monthly: 284375, platform: 'easycash', status: 'excluded', note: 'ayang', owner: 'Ayang' },
-      { id: 'ln-6', date: '26 Juli 2026', dueDate: '26 Juli 2027', startYear: 2026, startMonthIdx: 7, tenor: 12, total: 5500000, monthly: 625625, platform: 'easycash', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-7', date: '30 Agustus 2026', dueDate: '28 Feb 2027', startYear: 2026, startMonthIdx: 8, tenor: 6, total: 1500000, monthly: 341000, platform: 'easycash', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-8', date: '23 Agustus 2026', dueDate: '23 Mei 2027', startYear: 2026, startMonthIdx: 8, tenor: 9, total: 5500000, monthly: 762140, platform: 'kredivo', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-9', date: '26 September 2026', dueDate: '26 Des 2026', startYear: 2026, startMonthIdx: 9, tenor: 3, total: 1600000, monthly: 601384, platform: 'shopee', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-10', date: '28 Oktober 2026', dueDate: '28 Juli 2027', startYear: 2026, startMonthIdx: 10, tenor: 9, total: 1500000, monthly: 229689, platform: 'shopee', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-11', date: '18 November 2026', dueDate: '18 Feb 2027', startYear: 2026, startMonthIdx: 11, tenor: 3, total: 500000, monthly: 187932, platform: 'shopee', status: 'excluded', note: 'ayang', owner: 'Ayang' },
-      { id: 'ln-12', date: '19 November 2026', dueDate: '19 Feb 2027', startYear: 2026, startMonthIdx: 11, tenor: 3, total: 1700000, monthly: 638970, platform: 'shopee', status: 'counted', note: '', owner: 'Rizka' },
-      { id: 'ln-13', date: '26 November 2026', dueDate: '26 Nov 2027', startYear: 2026, startMonthIdx: 11, tenor: 12, total: 5000000, monthly: 616791, platform: 'shopee', status: 'counted', note: '', owner: 'Rizka' }
-    ];
-
-    // Membangun transaksi default untuk Tahun 2026 (data historis Excel) & Tahun 2027 (perencanaan)
-    function buildInitialTransactions() {
-      const txs = [];
-
-      // --- DATA HISTORIS 2026 (Sesuai Excel) ---
-      const salaries2026 = [11700000, 7000000, 11000000, 11000000, 11000000, 11000000, 11000000, 11000000, 11000000, 11000000, 11000000, 11000000];
-      const pinjol2026 = [
-        { desc: 'Shopee', amount: 6403105 },
-        { desc: 'Shopee', amount: 1765919 },
-        { desc: 'Easycash', amount: 3144850 },
-        { desc: 'Easycash', amount: 2234245 },
-        { desc: 'Easycash', amount: 2234245 },
-        { desc: 'Easycash', amount: 1472105 },
-        { desc: 'Easycash', amount: 1472105 },
-        { desc: 'Easycash', amount: 1472105 },
-        { desc: 'Easycash', amount: 616791 },
-        { desc: 'Easycash', amount: 616791 },
-        { desc: 'Easycash', amount: 616791 },
-        { desc: 'Easycash', amount: 616791 }
-      ];
-
-      MONTHS.forEach((m, idx) => {
-        txs.push({
-          id: `2026-inc-${idx}`,
-          year: 2026,
-          month: m,
-          type: 'income',
-          desc: `Gaji ${getPaydayLabel(2026, idx)}`,
-          amount: salaries2026[idx],
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-        txs.push({
-          id: `2026-kost-${idx}`,
-          year: 2026,
-          month: m,
-          type: 'routine',
-          desc: 'Kost',
-          amount: 2300000,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-        txs.push({
-          id: `2026-daily-${idx}`,
-          year: 2026,
-          month: m,
-          type: 'routine',
-          desc: 'Daily',
-          amount: 2000000,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-        txs.push({
-          id: `2026-pj-${idx}`,
-          year: 2026,
-          month: m,
-          type: 'routine',
-          desc: pinjol2026[idx].desc,
-          amount: pinjol2026[idx].amount,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-      });
-
-      // --- PERENCANAAN TAHUN 2027 (Default Gaji Rizka 11jt, Kost 2.3jt, Daily 2jt + Auto-Schedule Cicilan) ---
-      MONTHS.forEach((m, idx) => {
-        txs.push({
-          id: `2027-inc-${idx}`,
-          year: 2027,
-          month: m,
-          type: 'income',
-          desc: `Gaji ${getPaydayLabel(2027, idx)}`,
-          amount: 11000000,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-        txs.push({
-          id: `2027-kost-${idx}`,
-          year: 2027,
-          month: m,
-          type: 'routine',
-          desc: 'Kost',
-          amount: 2300000,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-        txs.push({
-          id: `2027-daily-${idx}`,
-          year: 2027,
-          month: m,
-          type: 'routine',
-          desc: 'Daily',
-          amount: 2000000,
-          owner: 'Rizka',
-          fundSource: 'Gaji'
-        });
-      });
-
-      return txs;
-    }
-
+    // State default dengan seluruh nominal dikosongkan (Rp 0 & 0 item awal)
     const DEFAULT_STATE = {
       partner1: 'Rizka',
       partner2: 'Ayang',
       activeUser: 'Rizka',
       viewMode: 'Gabungan', // 'Gabungan' | 'Rizka' | 'Ayang'
-      selectedYear: 2027,   // Default ke Perencanaan 2027
+      years: [2027, 2026],
+      selectedYear: 2027,
       selectedMonth: 'Januari',
-      // Saldo terkumpul historis Per 28 Nov 2026 (Terpisah dari proyeksi 2027!)
-      collected2026P1: 48350948,
+      // Saldo terkumpul awal (Rp 0 — siap diisi sendiri lewat tombol Edit)
+      collected2026P1: 0,
       collected2026P2: 0,
-      collectedAsOfLabel: 'Per 28 Nov 2026',
-      // Target Tabungan Masa Depan / Nikah
-      savingsTarget: 100000000,
-      targetTitle: 'Target Tabungan Nikah / Masa Depan',
-      transactions: buildInitialTransactions(),
-      loans: JSON.parse(JSON.stringify(INITIAL_LOANS))
+      collectedAsOfLabel: 'Saldo Awal Terkumpul',
+      // Target Tabungan (Rp 0 — siap diisi sendiri)
+      savingsTarget: 0,
+      targetTitle: 'Target Tabungan Bersama',
+      // Transaksi & Pinjaman kosong
+      transactions: [],
+      loans: []
     };
+
+    // Membuat kode ruang acak yang aman jika belum ada parameter ?room= di URL
+    function generateSafeRoomCode() {
+      const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+      let code = 'ber2-';
+      for (let i = 0; i < 8; i++) {
+        code += chars.charAt(Math.floor(Math.random() * chars.length));
+      }
+      return code;
+    }
 
     // =========================================================================
     // 2. STATE & FIREBASE REAL-TIME SYNC SETUP
     // =========================================================================
     let state = JSON.parse(JSON.stringify(DEFAULT_STATE));
     let currentTab = 'beranda';
-    let roomCode = (new URLSearchParams(window.location.search).get('room') || 'rizka-ayang-2027').toLowerCase().trim();
+    const urlRoomParam = new URLSearchParams(window.location.search).get('room');
+    let roomCode = (urlRoomParam || generateSafeRoomCode()).toLowerCase().trim();
     let db = null;
     let auth = null;
     let currentUser = null;
@@ -371,7 +266,7 @@
         subscribeToRoom(roomCode);
       } catch (err) {
         console.error('Firebase init error:', err);
-        updateSyncIndicator(false, 'Offline');
+        updateSyncIndicator(false, 'Mode Lokal');
       }
     }
 
@@ -379,9 +274,9 @@
       if (!db || !currentUser) return;
       if (unsubRoom) unsubRoom();
 
-      const sanitized = code.replace(/[^a-z0-9-_]/gi, '').toLowerCase() || 'rizka-ayang-2027';
+      const sanitized = code.replace(/[^a-z0-9-_]/gi, '').toLowerCase() || generateSafeRoomCode();
       roomCode = sanitized;
-      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_rooms_v2', roomCode);
+      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_clean_rooms', roomCode);
 
       updateSyncIndicator(false, 'Menghubungkan...');
 
@@ -410,14 +305,14 @@
       }, (error) => {
         console.error('Snapshot error:', error);
         isCloudConnected = false;
-        updateSyncIndicator(false, 'Gagal Sync');
+        updateSyncIndicator(false, 'Mode Lokal');
       });
     }
 
     async function saveStateToCloud() {
       if (!db || !currentUser) return;
       try {
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_rooms_v2', roomCode);
+        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_clean_rooms', roomCode);
         await setDoc(roomRef, {
           payload: JSON.stringify(state),
           updatedAt: Date.now(),
@@ -446,7 +341,7 @@
     }
 
     // =========================================================================
-    // 3. LOGIKA AUTO-SCHEDULE CICILAN LINTAS TAHUN (2026 -> 2027) & KALKULASI
+    // 3. LOGIKA AUTO-SCHEDULE CICILAN LINTAS TAHUN & KALKULASI
     // =========================================================================
     function formatRp(num) {
       const val = Math.round(Number(num) || 0);
@@ -469,7 +364,7 @@
       window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
     }
 
-    // Mengecek cicilan mana saja yang aktif pada (year, monthIndex) berdasarkan startYear, startMonthIdx, dan tenor
+    // Mengecek cicilan aktif pada (year, monthIndex) berdasarkan startYear, startMonthIdx, dan tenor
     function getScheduledLoansForMonth(year, monthIndex) {
       const targetAbs = year * 12 + monthIndex;
       const activeItems = [];
@@ -480,10 +375,7 @@
         const endAbs = startAbs + Number(loan.tenor) - 1;
         if (targetAbs >= startAbs && targetAbs <= endAbs) {
           const installmentKe = targetAbs - startAbs + 1;
-          // Menentukan pemilik beban cicilan: jika status 'excluded' atau owner partner2 -> partner2 (Ayang)
-          const effectiveOwner = (loan.status === 'excluded' || loan.owner === state.partner2)
-            ? state.partner2
-            : state.partner1;
+          const effectiveOwner = loan.owner || (loan.status === 'excluded' ? state.partner2 : state.partner1);
 
           activeItems.push({
             ...loan,
@@ -496,7 +388,7 @@
       return activeItems;
     }
 
-    // Mengelompokkan cicilan aktif per platform (Easycash, Shopee, Kredivo) seperti tabel Excel
+    // Mengelompokkan cicilan aktif per platform untuk dimasukkan ke Pengeluaran Rutin bulan berjalan
     function getGroupedScheduledLoansForMonth(year, monthIndex, filterOwner = 'Gabungan') {
       const activeLoans = getScheduledLoansForMonth(year, monthIndex);
       const grouped = {};
@@ -504,6 +396,8 @@
       activeLoans.forEach(loan => {
         // Lewati cicilan yang dibayar pakai jatah Daily (status === 'daily') agar tidak memotong gaji utama 2x
         if (loan.status === 'daily') return;
+        // Jika status 'excluded' (Oranye = tidak masuk hitungan pengeluaran bulanan utama), jangan potong pengeluaran bulanan
+        if (loan.status === 'excluded') return;
         if (filterOwner !== 'Gabungan' && loan.effectiveOwner !== filterOwner) return;
 
         const platKey = loan.platform.trim().toLowerCase();
@@ -545,13 +439,8 @@
         .filter(t => t.type === 'routine' && t.fundSource !== 'Daily' && matchOwner(t.owner))
         .reduce((s, t) => s + Number(t.amount), 0);
 
-      // Untuk Tahun 2027 ke atas, cicilan aktif otomatis ditambahkan ke pengeluaran rutin bulanan dari jadwal pinjaman!
-      // (Untuk 2026, rincian pinjol per bulan sudah tercatat di transactions sesuai angka historis Excel)
-      let autoLoanExpense = 0;
-      if (Number(year) >= 2027) {
-        const scheduledGroups = getGroupedScheduledLoansForMonth(Number(year), monthIdx, filterOwner);
-        autoLoanExpense = scheduledGroups.reduce((s, g) => s + g.amount, 0);
-      }
+      const scheduledGroups = getGroupedScheduledLoansForMonth(Number(year), monthIdx, filterOwner);
+      const autoLoanExpense = scheduledGroups.reduce((s, g) => s + g.amount, 0);
 
       const other = items
         .filter(t => t.type === 'other' && t.fundSource !== 'Daily' && matchOwner(t.owner))
@@ -569,18 +458,18 @@
       return MONTHS.reduce((sum, m) => sum + getMonthSummary(year, m, filterOwner).remaining, 0);
     }
 
-    // Saldo Terkumpul Historis 2026 (Per 28 Nov 2026)
-    function getCollected2026(filterOwner = 'Gabungan') {
+    // Saldo Terkumpul Awal
+    function getCollectedInitial(filterOwner = 'Gabungan') {
       if (filterOwner === state.partner1) return Number(state.collected2026P1 || 0);
       if (filterOwner === state.partner2) return Number(state.collected2026P2 || 0);
       return Number(state.collected2026P1 || 0) + Number(state.collected2026P2 || 0);
     }
 
-    // Total Akumulasi Keseluruhan = Saldo Terkumpul 2026 + Proyeksi Perencanaan 2027
+    // Total Akumulasi Keseluruhan = Saldo Terkumpul Awal + Proyeksi Tahun Aktif (mis. 2027)
     function getGrandTotalAccumulation(filterOwner = 'Gabungan') {
-      const collected = getCollected2026(filterOwner);
-      const proj2027 = getYearProjection(2027, filterOwner);
-      return collected + proj2027;
+      const collected = getCollectedInitial(filterOwner);
+      const projYear = getYearProjection(Number(state.selectedYear), filterOwner);
+      return collected + projYear;
     }
 
     function updateHeaderUI() {
@@ -592,15 +481,17 @@
         ? 'shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-pink-50 text-pink-700 border border-pink-200 active:scale-95 transition'
         : 'shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200 active:scale-95 transition';
 
-      const btn2027 = document.getElementById('yearBtn2027');
-      const btn2026 = document.getElementById('yearBtn2026');
-      if (Number(state.selectedYear) === 2027) {
-        btn2027.className = 'py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 bg-emerald-600 text-white shadow-2xs';
-        btn2026.className = 'py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
-      } else {
-        btn2026.className = 'py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 bg-amber-500 text-white shadow-2xs';
-        btn2027.className = 'py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1.5 text-slate-600 hover:text-slate-900';
-      }
+      const yearBar = document.getElementById('yearSelectorBar');
+      const yearsList = (state.years && state.years.length > 0) ? state.years : [2027, 2026];
+      yearBar.style.gridTemplateColumns = `repeat(${Math.min(yearsList.length, 4)}, minmax(0, 1fr))`;
+      yearBar.innerHTML = yearsList.map(yr => {
+        const active = Number(state.selectedYear) === Number(yr);
+        const icon = Number(yr) >= 2027 ? '✨' : '📒';
+        const label = Number(yr) >= 2027 ? `Rencana ${yr}` : `Data ${yr}`;
+        return `<button onclick="setSelectedYear(${yr})" class="py-1.5 px-2 rounded-lg transition flex items-center justify-center gap-1 truncate ${active ? 'bg-emerald-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}">
+          <span>${icon}</span><span>${label}</span>
+        </button>`;
+      }).join('');
     }
 
     window.setSelectedYear = function (yr) {
@@ -635,19 +526,19 @@
     };
 
     // =========================================================================
-    // 4. RENDER BERANDA (PEMISAHAN SALDO 2026 vs PROYEKSI 2027 & SIKLUS GAJI 25)
+    // 4. RENDER BERANDA (PEMISAHAN SALDO AWAL vs PROYEKSI TAHUN AKTIF & GAJI 25)
     // =========================================================================
     function renderBeranda() {
       const yr = Number(state.selectedYear);
       const monthIdx = MONTHS.indexOf(state.selectedMonth);
       const paydayStr = getPaydayLabel(yr, monthIdx);
 
-      const collected2026 = getCollected2026(state.viewMode);
+      const collectedInit = getCollectedInitial(state.viewMode);
       const yearProj = getYearProjection(yr, state.viewMode);
       const grandTotal = getGrandTotalAccumulation(state.viewMode);
 
-      const target = Math.max(1, Number(state.savingsTarget) || 100000000);
-      const pct = Math.min(100, Math.max(0, Math.round((grandTotal / target) * 100)));
+      const target = Number(state.savingsTarget) || 0;
+      const pct = target > 0 ? Math.min(100, Math.max(0, Math.round((grandTotal / target) * 100))) : 0;
 
       const mSum = getMonthSummary(yr, state.selectedMonth, state.viewMode);
       const mSumP1 = getMonthSummary(yr, state.selectedMonth, state.partner1);
@@ -657,15 +548,17 @@
       const maxRem = Math.max(...allRemainings, 1);
 
       const activeLoansThisMonth = getScheduledLoansForMonth(yr, monthIdx);
-      const rizkaLoanThisMonth = activeLoansThisMonth
-        .filter(l => l.effectiveOwner === state.partner1 && l.status !== 'daily')
+      const p1LoanThisMonth = activeLoansThisMonth
+        .filter(l => l.effectiveOwner === state.partner1 && l.status !== 'daily' && l.status !== 'excluded')
         .reduce((s, l) => s + Number(l.monthly), 0);
-      const ayangLoanThisMonth = activeLoansThisMonth
+      const p2LoanThisMonth = activeLoansThisMonth
         .filter(l => l.effectiveOwner === state.partner2 && l.status !== 'daily')
         .reduce((s, l) => s + Number(l.monthly), 0);
 
+      const isCompletelyEmpty = state.transactions.length === 0 && state.loans.length === 0 && collectedInit === 0;
+
       return `
-        <!-- FILTER PROFIL: GABUNGAN | RIZKA | AYANG -->
+        <!-- FILTER PROFIL: GABUNGAN | PARTNER 1 | PARTNER 2 -->
         <div class="bg-rose-100/60 p-1 rounded-2xl grid grid-cols-3 gap-1 text-xs font-extrabold border border-rose-200/50">
           ${['Gabungan', state.partner1, state.partner2].map(mode => {
             const active = state.viewMode === mode;
@@ -676,8 +569,8 @@
           }).join('')}
         </div>
 
-        <!-- HERO CARD: PEMISAHAN SALDO TERKUMPUL 2026 VS PROYEKSI TAHUN AKTIF -->
-        <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-800 text-white p-4.5 p-5 shadow-lg shadow-emerald-900/15 space-y-3.5">
+        <!-- HERO CARD: PEMISAHAN SALDO TERKUMPUL AWAL VS PROYEKSI TAHUN AKTIF -->
+        <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-800 text-white p-5 shadow-lg shadow-emerald-900/15 space-y-3.5">
           <div class="flex items-start justify-between gap-2">
             <div>
               <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-emerald-50">
@@ -687,22 +580,24 @@
                 ${formatRp(grandTotal)}
               </div>
               <p class="text-[11px] text-emerald-100/90 mt-0.5">
-                Saldo Terkumpul 2026 + Proyeksi Rencana 2027
+                Saldo Terkumpul + Proyeksi Sisa ${yr}
               </p>
             </div>
-            <button onclick="openTargetModal()" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white active:scale-95 transition" title="Edit Saldo 2026 & Target">
-              <i data-lucide="pencil" class="w-4 h-4"></i>
+            <button onclick="openTargetModal()" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white active:scale-95 transition flex items-center gap-1 text-[11px] font-bold" title="Isi Saldo Awal & Target">
+              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+              <span>Atur</span>
             </button>
           </div>
 
-          <!-- DUA KOTAK TERPISAH: SALDO 2026 vs PROYEKSI 2027 -->
+          <!-- DUA KOTAK TERPISAH: SALDO AWAL vs PROYEKSI TAHUN AKTIF -->
           <div class="grid grid-cols-2 gap-2">
-            <div class="bg-black/20 rounded-2xl p-3 border border-white/10">
-              <div class="text-[10px] font-bold text-amber-200 flex items-center gap-1">
-                <span>🏦</span> Saldo Terkumpul
+            <div onclick="openTargetModal()" class="bg-black/20 hover:bg-black/25 rounded-2xl p-3 border border-white/10 cursor-pointer transition">
+              <div class="text-[10px] font-bold text-amber-200 flex items-center justify-between">
+                <span>🏦 Saldo Terkumpul</span>
+                <span class="underline text-[9px]">Edit</span>
               </div>
               <div class="text-[9px] text-emerald-100/80">${state.collectedAsOfLabel}</div>
-              <div class="text-xs sm:text-sm font-extrabold text-white mt-1">${formatRp(collected2026)}</div>
+              <div class="text-xs sm:text-sm font-extrabold text-white mt-1">${formatRp(collectedInit)}</div>
             </div>
 
             <div class="bg-black/20 rounded-2xl p-3 border border-white/10">
@@ -710,15 +605,15 @@
                 <span>📈</span> Proyeksi ${yr}
               </div>
               <div class="text-[9px] text-emerald-100/80">Sisa Jan–Des ${yr}</div>
-              <div class="text-xs sm:text-sm font-extrabold text-emerald-200 mt-1">+${formatRp(yearProj)}</div>
+              <div class="text-xs sm:text-sm font-extrabold text-emerald-200 mt-1">${yearProj >= 0 ? '+' : ''}${formatRp(yearProj)}</div>
             </div>
           </div>
 
-          <!-- Progress Bar Target Tabungan Nikah / Masa Depan -->
-          <div class="bg-black/15 rounded-2xl p-3">
+          <!-- Progress Bar Target Tabungan -->
+          <div onclick="openTargetModal()" class="bg-black/15 rounded-2xl p-3 cursor-pointer">
             <div class="flex justify-between items-center text-[11px] mb-1.5">
               <span class="font-semibold text-emerald-50 truncate pr-2">${state.targetTitle}</span>
-              <span class="font-extrabold text-amber-300 shrink-0">${pct}% dari ${formatShortRp(target)}</span>
+              <span class="font-extrabold text-amber-300 shrink-0">${target > 0 ? `${pct}% dari ${formatShortRp(target)}` : 'Ketuk untuk atur target'}</span>
             </div>
             <div class="w-full h-2 bg-white/20 rounded-full overflow-hidden">
               <div class="h-full bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-200 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
@@ -726,9 +621,30 @@
           </div>
         </section>
 
+        ${isCompletelyEmpty ? `
+          <!-- PANDUAN MULAI CEPAT SAAT DATA MASIH KOSONG (0) -->
+          <section class="bg-gradient-to-r from-rose-50 via-amber-50 to-orange-50 border border-rose-200/80 rounded-3xl p-4 space-y-2.5">
+            <div class="flex items-center gap-2">
+              <span class="text-xl">🐱</span>
+              <div>
+                <h3 class="text-xs font-extrabold text-slate-800">Template Bersih Siap Diisi!</h3>
+                <p class="text-[11px] text-slate-600">Semua nominal masih Rp 0 agar aman. Mulai isi data kalian:</p>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] font-bold">
+              <button onclick="openTargetModal()" class="py-2 px-3 rounded-xl bg-white border border-rose-200 text-rose-700 text-left shadow-2xs active:scale-95 transition">
+                1️⃣ Isi Saldo Awal & Target
+              </button>
+              <button onclick="openAddSalaryModal('${state.partner1}')" class="py-2 px-3 rounded-xl bg-white border border-emerald-200 text-emerald-700 text-left shadow-2xs active:scale-95 transition">
+                2️⃣ Isi Gaji Tgl 25
+              </button>
+            </div>
+          </section>
+        ` : ''}
+
         <!-- BANNER ATURAN SIKLUS GAJIAN TANGGAL 25 -->
         <div class="bg-amber-50/90 border border-amber-200/80 rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-950">
-          <span class="text-base shrink-0">🐱</span>
+          <span class="text-base shrink-0">📅</span>
           <div class="leading-snug">
             <span class="font-extrabold">Siklus Gajian Tgl 25:</span> Anggaran <strong class="underline decoration-amber-400">${state.selectedMonth} ${yr}</strong> memakai <strong class="text-emerald-800">Gaji ${paydayStr}</strong>.
           </div>
@@ -783,18 +699,18 @@
 
           <div class="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Total Keluar (${state.viewMode}): <strong class="text-rose-600">${formatRp(mSum.totalExpense)}</strong></span>
-            <button onclick="switchTab('transaksi')" class="text-emerald-600 font-bold hover:underline">Lihat Pos Rutin →</button>
+            <button onclick="switchTab('transaksi')" class="text-emerald-600 font-bold hover:underline">Isi Pos Rutin →</button>
           </div>
         </section>
 
-        <!-- RINGKASAN CICILAN AKTIF DI BULAN INI (AUTO-SCHEDULE LINTAS TAHUN) -->
+        <!-- RINGKASAN CICILAN AKTIF DI BULAN INI -->
         <section onclick="switchTab('cicilan')" class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs active:scale-[0.99] transition cursor-pointer">
           <div class="flex items-center justify-between mb-2.5">
             <div class="flex items-center gap-2">
               <span class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-sm font-bold">💳</span>
               <div>
-                <h3 class="text-sm font-extrabold text-slate-800">Cicilan Aktif ${state.selectedMonth} ${yr}</h3>
-                <p class="text-[11px] text-slate-400">${activeLoansThisMonth.length} tagihan berjalan otomatis</p>
+                <h3 class="text-sm font-extrabold text-slate-800">Pinjaman Online ${state.selectedMonth} ${yr}</h3>
+                <p class="text-[11px] text-slate-400">${activeLoansThisMonth.length} tagihan berjalan di bulan ini</p>
               </div>
             </div>
             <i data-lucide="chevron-right" class="w-5 h-5 text-slate-400"></i>
@@ -802,11 +718,11 @@
           <div class="grid grid-cols-2 gap-2 text-xs">
             <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200/70">
               <span class="text-[10px] text-slate-500 block">👩🏻 Tanggungan ${state.partner1}</span>
-              <strong class="text-slate-800 font-extrabold">${formatRp(rizkaLoanThisMonth)}</strong>
+              <strong class="text-slate-800 font-extrabold">${formatRp(p1LoanThisMonth)}</strong>
             </div>
             <div class="p-2.5 rounded-xl bg-orange-50 border border-orange-200/70">
-              <span class="text-[10px] text-orange-700 block">🧑🏻 Tanggungan ${state.partner2} (Oranye)</span>
-              <strong class="text-orange-900 font-extrabold">${formatRp(ayangLoanThisMonth)}</strong>
+              <span class="text-[10px] text-orange-700 block">🧑🏻 Tanggungan ${state.partner2}</span>
+              <strong class="text-orange-900 font-extrabold">${formatRp(p2LoanThisMonth)}</strong>
             </div>
           </div>
         </section>
@@ -816,12 +732,12 @@
           <div class="flex items-center justify-between mb-3">
             <div>
               <h3 class="text-sm font-extrabold text-slate-800">Sisa Bulanan ${yr} (${state.viewMode})</h3>
-              <p class="text-[11px] text-slate-400">Total Proyeksi ${yr}: <strong class="text-emerald-700">${formatRp(yearProj)}</strong></p>
+              <p class="text-[11px] text-slate-400">Proyeksi ${yr}: <strong class="text-emerald-700">${formatRp(yearProj)}</strong></p>
             </div>
             <span class="text-[11px] font-bold text-slate-500">Jan – Des</span>
           </div>
 
-          <div class="grid grid-cols-12 gap-1 items-end h-24 pt-3 pb-1 px-1 bg-slate-50/80 rounded-2xl">
+          <div class="grid grid-cols-12 gap-1 items-end h-20 pt-3 pb-1 px-1 bg-slate-50/80 rounded-2xl">
             ${MONTHS.map((m, idx) => {
               const rem = allRemainings[idx];
               const hPct = Math.max(8, Math.round((Math.max(0, rem) / maxRem) * 100));
@@ -872,10 +788,7 @@
       const routines = items.filter(t => t.type === 'routine');
       const others = items.filter(t => t.type === 'other');
 
-      // Jadwal cicilan otomatis per platform di Tahun 2027 (seperti baris Easycash/Shopee/Kredivo di Excel)
-      const autoLoanGroups = yr >= 2027
-        ? getGroupedScheduledLoansForMonth(yr, monthIdx, state.viewMode)
-        : [];
+      const autoLoanGroups = getGroupedScheduledLoansForMonth(yr, monthIdx, state.viewMode);
 
       const renderSectionList = (title, badgeColor, list, emptyText, typeKey, extraAutoItems = []) => `
         <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-2.5">
@@ -886,7 +799,7 @@
             </div>
             <button onclick="openAddModal('${typeKey}')" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-xl active:scale-95 transition">+ Tambah</button>
           </div>
-          ${(list.length === 0 && extraAutoItems.length === 0) ? `<p class="text-xs text-slate-400 py-2 text-center">${emptyText}</p>` : `
+          ${(list.length === 0 && extraAutoItems.length === 0) ? `<p class="text-xs text-slate-400 py-3 text-center">${emptyText}</p>` : `
             <div class="divide-y divide-slate-100">
               ${list.map(item => `
                 <div class="py-2.5 flex items-center justify-between gap-2">
@@ -965,25 +878,25 @@
           </div>
         </div>
 
-        ${renderSectionList(`Pemasukan (Gaji ${paydayStr})`, 'bg-sky-500', incomes, 'Belum ada pemasukan gaji di filter ini.', 'income')}
-        ${renderSectionList('Pengeluaran Rutin Bulanan', 'bg-emerald-500', routines, 'Belum ada pengeluaran rutin.', 'routine', autoLoanGroups)}
+        ${renderSectionList(`Pemasukan (Gaji ${paydayStr})`, 'bg-sky-500', incomes, 'Belum ada pemasukan gaji. Klik + Tambah untuk mengisi.', 'income')}
+        ${renderSectionList('Pengeluaran Rutin Bulanan', 'bg-emerald-500', routines, 'Belum ada pengeluaran rutin (Kost, Daily, dll). Klik + Tambah.', 'routine', autoLoanGroups)}
         ${renderSectionList('Pengeluaran Lain-lain', 'bg-amber-500', others, 'Belum ada pengeluaran lain-lain.', 'other')}
       `;
     }
 
     // =========================================================================
-    // 6. RENDER TAB PINJAMAN ONLINE / CICILAN LINTAS TAHUN (2026 -> 2027)
+    // 6. RENDER TAB PINJAMAN ONLINE / CICILAN LINTAS TAHUN
     // =========================================================================
     function renderCicilan() {
       const yr = Number(state.selectedYear);
       const monthIdx = MONTHS.indexOf(state.selectedMonth);
       const activeInSelectedMonth = getScheduledLoansForMonth(yr, monthIdx);
 
-      const rizkaActiveSum = activeInSelectedMonth
-        .filter(l => l.effectiveOwner === state.partner1 && l.status !== 'daily')
+      const p1ActiveSum = activeInSelectedMonth
+        .filter(l => l.effectiveOwner === state.partner1 && l.status !== 'daily' && l.status !== 'excluded')
         .reduce((s, l) => s + Number(l.monthly), 0);
 
-      const ayangActiveSum = activeInSelectedMonth
+      const p2ActiveSum = activeInSelectedMonth
         .filter(l => l.effectiveOwner === state.partner2 && l.status !== 'daily')
         .reduce((s, l) => s + Number(l.monthly), 0);
 
@@ -992,7 +905,7 @@
         .reduce((s, l) => s + Number(l.monthly), 0);
 
       const filteredLoans = state.loans.filter(l => {
-        const effOwner = (l.status === 'excluded' || l.owner === state.partner2) ? state.partner2 : state.partner1;
+        const effOwner = l.owner || (l.status === 'excluded' ? state.partner2 : state.partner1);
         if (state.viewMode === 'Gabungan') return true;
         return effOwner === state.viewMode;
       });
@@ -1013,7 +926,7 @@
         <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-3">
           <div class="flex items-center justify-between">
             <div>
-              <h2 class="text-base font-extrabold text-slate-800">Pinjaman Online (2026–2027)</h2>
+              <h2 class="text-base font-extrabold text-slate-800">Pinjaman Online & Cicilan</h2>
               <p class="text-[11px] text-slate-400">Otomatis hitung tagihan aktif di <strong>${state.selectedMonth} ${yr}</strong></p>
             </div>
             <button onclick="openLoanModal()" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-2xs active:scale-95 transition">+ Cicilan</button>
@@ -1022,11 +935,11 @@
           <div class="grid grid-cols-3 gap-2 text-center">
             <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
               <div class="text-[10px] font-semibold text-slate-500">👩🏻 ${state.partner1} (${state.selectedMonth.slice(0,3)})</div>
-              <div class="text-xs font-extrabold text-slate-800 mt-0.5">${formatShortRp(rizkaActiveSum)}</div>
+              <div class="text-xs font-extrabold text-slate-800 mt-0.5">${formatShortRp(p1ActiveSum)}</div>
             </div>
             <div class="p-2.5 rounded-2xl bg-orange-50 border border-orange-200">
               <div class="text-[10px] font-semibold text-orange-700">🧑🏻 ${state.partner2} (${state.selectedMonth.slice(0,3)})</div>
-              <div class="text-xs font-extrabold text-orange-900 mt-0.5">${formatShortRp(ayangActiveSum)}</div>
+              <div class="text-xs font-extrabold text-orange-900 mt-0.5">${formatShortRp(p2ActiveSum)}</div>
             </div>
             <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200">
               <div class="text-[10px] font-semibold text-amber-700">Pake Daily</div>
@@ -1037,17 +950,23 @@
           <!-- Legenda Warna Excel -->
           <div class="bg-slate-50 rounded-2xl p-2.5 grid grid-cols-2 gap-1.5 text-[10px]">
             <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-emerald-400 shrink-0"></span><span>Hijau = Lunas</span></div>
-            <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-orange-300 shrink-0"></span><span>Oranye = Tanggungan Ayang</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-orange-300 shrink-0"></span><span>Oranye = Tidak masuk hitungan</span></div>
             <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-amber-300 shrink-0"></span><span>Kuning = Bayar pake Daily</span></div>
-            <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300 shrink-0"></span><span>Putih = Masuk Bulanan Rizka</span></div>
+            <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-xs bg-white border border-slate-300 shrink-0"></span><span>Putih = Masuk hitungan bulanan</span></div>
           </div>
         </section>
 
-        <!-- Daftar Kartu Cicilan Lintas Tahun -->
+        <!-- Daftar Kartu Cicilan -->
         <section class="space-y-2.5">
-          ${filteredLoans.map(loan => {
+          ${filteredLoans.length === 0 ? `
+            <div class="bg-white rounded-3xl p-6 border border-slate-200/80 text-center space-y-2">
+              <div class="text-2xl">🧾</div>
+              <p class="text-xs font-bold text-slate-700">Belum ada catatan pinjaman / cicilan</p>
+              <p class="text-[11px] text-slate-400">Ketuk tombol <strong>+ Cicilan</strong> di atas untuk menambahkan jadwal angsuran lintas bulan/tahun.</p>
+            </div>
+          ` : filteredLoans.map(loan => {
             const meta = LOAN_STATUS_META[loan.status] || LOAN_STATUS_META.counted;
-            const effOwner = (loan.status === 'excluded' || loan.owner === state.partner2) ? state.partner2 : state.partner1;
+            const effOwner = loan.owner || (loan.status === 'excluded' ? state.partner2 : state.partner1);
             const activeMatch = activeInSelectedMonth.find(a => a.id === loan.id);
 
             return `
@@ -1097,8 +1016,9 @@
     // 7. RENDER TAB SYNC BER-2 (REAL-TIME CLOUD ROOM & WHATSAPP)
     // =========================================================================
     function renderBerdua() {
-      const collected2026 = getCollected2026('Gabungan');
-      const proj2027 = getYearProjection(2027, 'Gabungan');
+      const collectedInit = getCollectedInitial('Gabungan');
+      const yr = Number(state.selectedYear);
+      const projYear = getYearProjection(yr, 'Gabungan');
       const grandTotal = getGrandTotalAccumulation('Gabungan');
 
       return `
@@ -1109,16 +1029,16 @@
               <div class="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-xl">☁️</div>
               <div>
                 <h2 class="text-sm font-extrabold text-slate-800">Ruang Bersama Real-Time</h2>
-                <p class="text-[11px] text-slate-500">Gunakan Kode Ruang yang sama di 2 HP</p>
+                <p class="text-[11px] text-slate-500">Kode ruang unik agar data kalian tetap privat</p>
               </div>
             </div>
             <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${isCloudConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
-              ${isCloudConnected ? '● Tersambung' : '○ Menghubungkan'}
+              ${isCloudConnected ? '● Tersambung' : '○ Mode Lokal'}
             </span>
           </div>
 
           <div class="flex gap-2">
-            <input type="text" id="roomCodeInput" value="${roomCode}" placeholder="Contoh: rizka-ayang-2027" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500" />
+            <input type="text" id="roomCodeInput" value="${roomCode}" placeholder="Kode ruang rahasia ber-2" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500" />
             <button onclick="changeRoomCode()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-white text-xs font-bold active:scale-95 transition">Gabung</button>
           </div>
 
@@ -1146,7 +1066,7 @@
         <section class="bg-gradient-to-br from-emerald-50 to-teal-50 rounded-3xl p-4 border border-emerald-200/80 space-y-3">
           <div>
             <h3 class="text-sm font-extrabold text-emerald-950">💬 Kirim Laporan ke WhatsApp</h3>
-            <p class="text-xs text-emerald-800/80 mt-0.5">Kirim ringkasan Saldo 2026 (${formatRp(collected2026)}), Proyeksi 2027 (${formatRp(proj2027)}), & Total Gabungan (${formatRp(grandTotal)}).</p>
+            <p class="text-xs text-emerald-800/80 mt-0.5">Kirim ringkasan Saldo Awal (${formatRp(collectedInit)}), Proyeksi ${yr} (${formatRp(projYear)}), & Total Gabungan (${formatRp(grandTotal)}).</p>
           </div>
           <button onclick="shareToWhatsApp()" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs active:scale-[0.99] transition">
             Kirim Ringkasan via WhatsApp
@@ -1159,7 +1079,7 @@
             📊 Unduh Excel (CSV)
           </button>
           <button onclick="openResetModal()" class="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold transition">
-            Reset Awal
+            Kosongkan Data
           </button>
         </section>
       `;
@@ -1209,7 +1129,7 @@
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomCode);
       const tempInput = document.createElement('textarea');
-      tempInput.value = `Yuk catat perencanaan keuangan 2027 ber-2 di ruang "${roomCode}": ${url.toString()}`;
+      tempInput.value = `Yuk catat keuangan ber-2 di ruang "${roomCode}": ${url.toString()}`;
       document.body.appendChild(tempInput);
       tempInput.select();
       document.execCommand('copy');
@@ -1217,7 +1137,39 @@
       showToast('Link & Kode Ruang disalin! Kirim ke pasangan.');
     };
 
-    // Modal Input Cepat Gaji Rizka / Ayang (Auto-Mapping Siklus Tgl 25 M-1)
+    // Modal Tambah Tahun Baru (mis. 2028)
+    window.openAddYearModal = function () {
+      openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-extrabold text-slate-800">Tambah Tahun Perencanaan</h3>
+          <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="submitAddYear(event)" class="space-y-3 text-xs">
+          <div>
+            <label class="font-bold text-slate-600 block mb-1">Tahun Baru (Contoh: 2028)</label>
+            <input type="number" id="newYearInput" required min="2025" max="2040" value="2028" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
+          </div>
+          <button type="submit" class="w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">Tambahkan Tahun</button>
+        </form>
+      `);
+    };
+
+    window.submitAddYear = function (e) {
+      e.preventDefault();
+      const yr = Number(document.getElementById('newYearInput').value);
+      if (!state.years.includes(yr)) {
+        state.years.unshift(yr);
+        state.years.sort((a, b) => b - a);
+      }
+      state.selectedYear = yr;
+      saveState();
+      updateHeaderUI();
+      closeModal();
+      showToast(`Tahun ${yr} dipilih!`);
+      render();
+    };
+
+    // Modal Input Cepat Gaji (Auto-Mapping Siklus Tgl 25 M-1 + Opsi Salin 12 Bulan)
     window.openAddSalaryModal = function (ownerName) {
       const yr = Number(state.selectedYear);
       const mIdx = MONTHS.indexOf(state.selectedMonth);
@@ -1241,8 +1193,12 @@
           </div>
           <div>
             <label class="font-bold text-slate-600 block mb-1">Nominal Gaji (Rp)</label>
-            <input type="number" id="salAmount" required min="1" placeholder="Contoh: 8500000" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
+            <input type="number" id="salAmount" required min="1" placeholder="Contoh: 11000000" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
           </div>
+          <label class="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 cursor-pointer">
+            <input type="checkbox" id="salRepeatAll" class="w-4 h-4 accent-emerald-600" />
+            <span class="font-bold text-emerald-900">Terapkan otomatis ke semua bulan (Jan–Des ${yr})</span>
+          </label>
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm shadow-md">Simpan Gaji ${ownerName}</button>
         </form>
       `);
@@ -1261,25 +1217,43 @@
       const month = document.getElementById('salMonth').value;
       const desc = document.getElementById('salDesc').value.trim();
       const amount = Number(document.getElementById('salAmount').value);
+      const repeatAll = document.getElementById('salRepeatAll').checked;
 
-      state.transactions.push({
-        id: 'inc-' + Date.now(),
-        year: yr,
-        month,
-        type: 'income',
-        desc,
-        amount,
-        owner: ownerName,
-        fundSource: 'Gaji'
-      });
-      state.selectedMonth = month;
+      if (repeatAll) {
+        MONTHS.forEach((m, idx) => {
+          state.transactions.push({
+            id: `inc-${yr}-${idx}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            year: yr,
+            month: m,
+            type: 'income',
+            desc: `Gaji ${ownerName} (${getPaydayLabel(yr, idx)})`,
+            amount,
+            owner: ownerName,
+            fundSource: 'Gaji'
+          });
+        });
+        showToast(`Gaji ${ownerName} diisi untuk 12 bulan (${yr})!`);
+      } else {
+        state.transactions.push({
+          id: 'inc-' + Date.now(),
+          year: yr,
+          month,
+          type: 'income',
+          desc,
+          amount,
+          owner: ownerName,
+          fundSource: 'Gaji'
+        });
+        state.selectedMonth = month;
+        showToast(`Gaji ${ownerName} untuk ${month} ${yr} disimpan!`);
+      }
+
       saveState();
       closeModal();
-      showToast(`Gaji ${ownerName} untuk ${month} ${yr} disimpan!`);
       render();
     };
 
-    // Modal Tambah Transaksi Umum
+    // Modal Tambah Transaksi Umum (Dengan opsi salin 12 bulan untuk Pengeluaran Rutin seperti Kost/Daily)
     window.openAddModal = function (defaultType = 'other') {
       const yr = Number(state.selectedYear);
       openModal(`
@@ -1292,7 +1266,7 @@
             <label class="font-bold text-slate-600 block mb-1">Jenis Catatan</label>
             <select id="txType" class="w-full p-3 rounded-xl border border-slate-200 font-bold bg-white">
               <option value="income" ${defaultType === 'income' ? 'selected' : ''}>💰 Pemasukan Gaji (Tgl 25 Bln Lalu)</option>
-              <option value="routine" ${defaultType === 'routine' ? 'selected' : ''}>🏠 Pengeluaran Rutin Bulanan</option>
+              <option value="routine" ${defaultType === 'routine' ? 'selected' : ''}>🏠 Pengeluaran Rutin Bulanan (Kost, Daily, dll)</option>
               <option value="other" ${defaultType === 'other' ? 'selected' : ''}>🛍️ Pengeluaran Lain-lain</option>
             </select>
           </div>
@@ -1313,11 +1287,11 @@
           </div>
           <div>
             <label class="font-bold text-slate-600 block mb-1">Deskripsi</label>
-            <input type="text" id="txDesc" required placeholder="Contoh: Gaji Ayang, Makan berdua, Kost..." class="w-full p-3 rounded-xl border border-slate-200 font-semibold" />
+            <input type="text" id="txDesc" required placeholder="Contoh: Kost, Daily, Makan berdua..." class="w-full p-3 rounded-xl border border-slate-200 font-semibold" />
           </div>
           <div>
             <label class="font-bold text-slate-600 block mb-1">Nominal (Rp)</label>
-            <input type="number" id="txAmount" required min="1" placeholder="Contoh: 150000" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
+            <input type="number" id="txAmount" required min="1" placeholder="Contoh: 2300000" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
           </div>
           <div>
             <label class="font-bold text-slate-600 block mb-1">Punya Siapa?</label>
@@ -1332,6 +1306,10 @@
               `).join('')}
             </div>
           </div>
+          <label class="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <input type="checkbox" id="txRepeatAll" class="w-4 h-4 accent-emerald-600" />
+            <span class="font-bold text-slate-700">Salin ke semua bulan (Jan–Des ${yr})</span>
+          </label>
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm shadow-md mt-2">Simpan Catatan</button>
         </form>
       `);
@@ -1346,21 +1324,39 @@
       const desc = document.getElementById('txDesc').value.trim();
       const amount = Number(document.getElementById('txAmount').value);
       const owner = document.querySelector('input[name="txOwner"]:checked').value;
+      const repeatAll = document.getElementById('txRepeatAll').checked;
 
-      state.transactions.push({
-        id: 'tx-' + Date.now(),
-        year: yr,
-        month,
-        type,
-        desc,
-        amount,
-        owner,
-        fundSource
-      });
-      state.selectedMonth = month;
+      if (repeatAll) {
+        MONTHS.forEach((m, idx) => {
+          state.transactions.push({
+            id: `tx-${yr}-${idx}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            year: yr,
+            month: m,
+            type,
+            desc,
+            amount,
+            owner,
+            fundSource
+          });
+        });
+        showToast(`Disimpan ke semua bulan (${yr})!`);
+      } else {
+        state.transactions.push({
+          id: 'tx-' + Date.now(),
+          year: yr,
+          month,
+          type,
+          desc,
+          amount,
+          owner,
+          fundSource
+        });
+        state.selectedMonth = month;
+        showToast('Catatan tersimpan & tersinkron!');
+      }
+
       saveState();
       closeModal();
-      showToast('Catatan tersimpan & tersinkron!');
       render();
     };
 
@@ -1416,11 +1412,11 @@
       render();
     };
 
-    // Modal Saldo Terkumpul 2026 & Target Tabungan Nikah/Masa Depan
+    // Modal Saldo Terkumpul Awal & Target Tabungan
     window.openTargetModal = function () {
       openModal(`
         <div class="flex items-center justify-between mb-4">
-          <h3 class="text-base font-extrabold text-slate-800">Atur Saldo 2026 & Target</h3>
+          <h3 class="text-base font-extrabold text-slate-800">Atur Saldo Awal & Target</h3>
           <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
         </div>
         <form onsubmit="submitTarget(event)" class="space-y-3 text-xs">
@@ -1430,16 +1426,20 @@
           </div>
           <div>
             <label class="font-bold text-slate-600 block mb-1">Nominal Target Keseluruhan (Rp)</label>
-            <input type="number" id="targetAmountInput" required min="1" value="${state.savingsTarget}" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
+            <input type="number" id="targetAmountInput" required min="0" value="${state.savingsTarget}" placeholder="Contoh: 100000000" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold text-sm" />
+          </div>
+          <div>
+            <label class="font-bold text-slate-600 block mb-1">Keterangan Tanggal Saldo Awal</label>
+            <input type="text" id="collectedLabelInput" required value="${state.collectedAsOfLabel}" placeholder="Contoh: Per 28 Nov 2026" class="w-full p-3 rounded-xl border border-slate-200 font-semibold" />
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="font-bold text-slate-600 block mb-1">Saldo Terkumpul ${state.partner1} (2026)</label>
-              <input type="number" id="collectedP1Input" required value="${state.collected2026P1}" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold" />
+              <label class="font-bold text-slate-600 block mb-1">Saldo Awal ${state.partner1} (Rp)</label>
+              <input type="number" id="collectedP1Input" required min="0" value="${state.collected2026P1}" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold" />
             </div>
             <div>
-              <label class="font-bold text-slate-600 block mb-1">Saldo Terkumpul ${state.partner2} (2026)</label>
-              <input type="number" id="collectedP2Input" required value="${state.collected2026P2}" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold" />
+              <label class="font-bold text-slate-600 block mb-1">Saldo Awal ${state.partner2} (Rp)</label>
+              <input type="number" id="collectedP2Input" required min="0" value="${state.collected2026P2}" class="w-full p-3 rounded-xl border border-slate-200 font-extrabold" />
             </div>
           </div>
           <button type="submit" class="w-full py-3.5 rounded-2xl bg-emerald-600 text-white font-extrabold text-sm">Simpan Pengaturan</button>
@@ -1450,9 +1450,10 @@
     window.submitTarget = function (e) {
       e.preventDefault();
       state.targetTitle = document.getElementById('targetTitleInput').value.trim() || 'Target Tabungan';
-      state.savingsTarget = Number(document.getElementById('targetAmountInput').value);
-      state.collected2026P1 = Number(document.getElementById('collectedP1Input').value);
-      state.collected2026P2 = Number(document.getElementById('collectedP2Input').value);
+      state.savingsTarget = Number(document.getElementById('targetAmountInput').value) || 0;
+      state.collectedAsOfLabel = document.getElementById('collectedLabelInput').value.trim() || 'Saldo Awal Terkumpul';
+      state.collected2026P1 = Number(document.getElementById('collectedP1Input').value) || 0;
+      state.collected2026P2 = Number(document.getElementById('collectedP2Input').value) || 0;
       saveState();
       closeModal();
       showToast('Pengaturan tabungan disimpan!');
@@ -1471,11 +1472,11 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="font-bold text-slate-600 block mb-1">Platform</label>
-              <input type="text" id="lnPlatform" required value="${loan ? loan.platform : 'Shopee'}" placeholder="Shopee / Easycash" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" />
+              <input type="text" id="lnPlatform" required value="${loan ? loan.platform : ''}" placeholder="Shopee / Easycash / Kredivo" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" />
             </div>
             <div>
               <label class="font-bold text-slate-600 block mb-1">Tanggal Pinjam</label>
-              <input type="text" id="lnDate" required value="${loan ? loan.date : '28 Desember 2026'}" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold" />
+              <input type="text" id="lnDate" required value="${loan ? loan.date : ''}" placeholder="Contoh: 20 Mei 2026" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold" />
             </div>
           </div>
 
@@ -1491,6 +1492,7 @@
               <select id="lnStartYear" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
                 <option value="2026" ${(loan && loan.startYear === 2026) ? 'selected' : ''}>2026</option>
                 <option value="2027" ${(!loan || loan.startYear === 2027) ? 'selected' : ''}>2027</option>
+                <option value="2028" ${(loan && loan.startYear === 2028) ? 'selected' : ''}>2028</option>
               </select>
             </div>
           </div>
@@ -1498,11 +1500,11 @@
           <div class="grid grid-cols-3 gap-2">
             <div>
               <label class="font-bold text-slate-600 block mb-1">Total (Rp)</label>
-              <input type="number" id="lnTotal" required value="${loan ? loan.total : ''}" placeholder="1500000" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
+              <input type="number" id="lnTotal" required value="${loan ? loan.total : ''}" placeholder="0" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
             </div>
             <div>
               <label class="font-bold text-slate-600 block mb-1">Per Bulan (Rp)</label>
-              <input type="number" id="lnMonthly" required value="${loan ? loan.monthly : ''}" placeholder="250000" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
+              <input type="number" id="lnMonthly" required value="${loan ? loan.monthly : ''}" placeholder="0" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
             </div>
             <div>
               <label class="font-bold text-slate-600 block mb-1">Tenor (Bln)</label>
@@ -1511,18 +1513,26 @@
           </div>
 
           <div>
-            <label class="font-bold text-slate-600 block mb-1">Status & Tanggungan (Aturan Warna Excel)</label>
+            <label class="font-bold text-slate-600 block mb-1">Punya Siapa?</label>
+            <select id="lnOwner" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
+              <option value="${state.partner1}" ${(!loan || loan.owner === state.partner1) ? 'selected' : ''}>👩🏻 ${state.partner1}</option>
+              <option value="${state.partner2}" ${(loan && loan.owner === state.partner2) ? 'selected' : ''}>🧑🏻 ${state.partner2}</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="font-bold text-slate-600 block mb-1">Status Warna (Sesuai Legenda Excel)</label>
             <select id="lnStatus" class="w-full p-3 rounded-xl border border-slate-200 font-bold bg-white">
-              <option value="counted" ${loan && loan.status === 'counted' ? 'selected' : ''}>⚪ Putih — Masuk hitungan bulanan ${state.partner1}</option>
-              <option value="excluded" ${loan && loan.status === 'excluded' ? 'selected' : ''}>🟠 Oranye — Tanggungan ${state.partner2} (Tidak potong ${state.partner1})</option>
+              <option value="counted" ${loan && loan.status === 'counted' ? 'selected' : ''}>⚪ Putih — Masuk hitungan pengeluaran bulanan</option>
+              <option value="excluded" ${loan && loan.status === 'excluded' ? 'selected' : ''}>🟠 Oranye — Tidak masuk hitungan pengeluaran bulanan</option>
               <option value="daily" ${loan && loan.status === 'daily' ? 'selected' : ''}>🟡 Kuning — Bayar sendiri pake daily</option>
               <option value="paid" ${loan && loan.status === 'paid' ? 'selected' : ''}>🟢 Hijau — Lunas</option>
             </select>
           </div>
 
           <div>
-            <label class="font-bold text-slate-600 block mb-1">Catatan (Misal: ayang / mas nya ayang)</label>
-            <input type="text" id="lnNote" value="${loan ? loan.note : ''}" placeholder="Opsional" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold" />
+            <label class="font-bold text-slate-600 block mb-1">Catatan (Opsional)</label>
+            <input type="text" id="lnNote" value="${loan ? loan.note : ''}" placeholder="Misal: titipan / ayang" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold" />
           </div>
 
           <div class="flex gap-2 pt-2">
@@ -1536,6 +1546,7 @@
     window.submitLoan = function (e, id) {
       e.preventDefault();
       const status = document.getElementById('lnStatus').value;
+      const owner = document.getElementById('lnOwner').value;
       const startMonthIdx = Number(document.getElementById('lnStartMonth').value);
       const startYear = Number(document.getElementById('lnStartYear').value);
       const tenor = Number(document.getElementById('lnTenor').value);
@@ -1551,11 +1562,11 @@
         startYear,
         startMonthIdx,
         tenor,
-        total: Number(document.getElementById('lnTotal').value),
-        monthly: Number(document.getElementById('lnMonthly').value),
+        total: Number(document.getElementById('lnTotal').value) || 0,
+        monthly: Number(document.getElementById('lnMonthly').value) || 0,
         status,
         note: document.getElementById('lnNote').value.trim(),
-        owner: status === 'excluded' ? state.partner2 : state.partner1
+        owner
       };
 
       if (id) {
@@ -1567,7 +1578,7 @@
 
       saveState();
       closeModal();
-      showToast('Jadwal cicilan lintas tahun diperbarui!');
+      showToast('Jadwal cicilan disimpan!');
       render();
     };
 
@@ -1583,10 +1594,10 @@
     // 9. WHATSAPP SHARE, EXPORT CSV & RESET
     // =========================================================================
     window.shareToWhatsApp = function () {
-      const collected2026 = getCollected2026('Gabungan');
-      const proj2027 = getYearProjection(2027, 'Gabungan');
-      const grandTotal = getGrandTotalAccumulation('Gabungan');
+      const collectedInit = getCollectedInitial('Gabungan');
       const yr = Number(state.selectedYear);
+      const projYear = getYearProjection(yr, 'Gabungan');
+      const grandTotal = getGrandTotalAccumulation('Gabungan');
       const mSumP1 = getMonthSummary(yr, state.selectedMonth, state.partner1);
       const mSumP2 = getMonthSummary(yr, state.selectedMonth, state.partner2);
       const partnerName = state.activeUser === state.partner1 ? state.partner2 : state.partner1;
@@ -1595,8 +1606,8 @@
         `Halo ${partnerName} 🐱💕`,
         `Update *Perencanaan Keuangan Ber-2 (${state.partner1} & ${state.partner2})*:`,
         ``,
-        `🏦 *Saldo Terkumpul (2026):* ${formatRp(collected2026)}`,
-        `📈 *Proyeksi Tabungan 2027:* +${formatRp(proj2027)}`,
+        `🏦 *Saldo Terkumpul Awal:* ${formatRp(collectedInit)}`,
+        `📈 *Proyeksi Tabungan ${yr}:* ${projYear >= 0 ? '+' : ''}${formatRp(projYear)}`,
         `🎯 *Total Akumulasi Gabungan:* ${formatRp(grandTotal)}`,
         ``,
         `📅 *Anggaran ${state.selectedMonth} ${yr}*`,
@@ -1620,21 +1631,21 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Perencanaan_Keuangan_${state.partner1}_${state.partner2}_2026_2027.csv`;
+      a.download = `Perencanaan_Keuangan_${state.partner1}_${state.partner2}.csv`;
       a.click();
       URL.revokeObjectURL(url);
-      showToast('File Excel (CSV) 2026–2027 diunduh!');
+      showToast('File Excel (CSV) berhasil diunduh!');
     };
 
     window.openResetModal = function () {
       openModal(`
         <div class="text-center space-y-3 py-2">
-          <div class="text-3xl">🐱</div>
-          <h3 class="text-base font-extrabold text-slate-800">Reset ke Data Awal Excel (2026 & 2027)?</h3>
-          <p class="text-xs text-slate-500">Data di ruang <strong>${roomCode}</strong> akan dikembalikan ke saldo awal Rp 48.350.948 (2026) dan jadwal perencanaan 2027.</p>
+          <div class="text-3xl">🧹</div>
+          <h3 class="text-base font-extrabold text-slate-800">Kosongkan Semua Nominal ke Rp 0?</h3>
+          <p class="text-xs text-slate-500">Seluruh catatan di ruang <strong>${roomCode}</strong> akan dikosongkan kembali menjadi Rp 0.</p>
           <div class="flex gap-2 pt-2">
             <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-slate-100 text-slate-700 font-bold text-xs">Batal</button>
-            <button onclick="confirmReset()" class="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs">Ya, Reset</button>
+            <button onclick="confirmReset()" class="flex-1 py-3 rounded-2xl bg-rose-600 text-white font-bold text-xs">Ya, Kosongkan</button>
           </div>
         </div>
       `);
@@ -1645,7 +1656,7 @@
       saveState();
       updateHeaderUI();
       closeModal();
-      showToast('Data dikembalikan ke awal!');
+      showToast('Semua nominal dikosongkan ke Rp 0!');
       render();
     };
 
