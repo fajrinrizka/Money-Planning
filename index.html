@@ -160,7 +160,7 @@
   <!-- FIREBASE REAL-TIME SYNC MODULE + LOGIKA APLIKASI -->
   <script type="module">
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // =========================================================================
@@ -278,9 +278,11 @@
     let isCloudConnected = false;
     let currentStatusLabel = 'Mode Lokal';
     let isApplyingRemoteUpdate = false;
+    let loggedInEmail = null;
 
     const STORAGE_PREFIX = 'tabungan_ber2_room_v2_';
     const FIREBASE_CFG_KEY = 'tabungan_ber2_custom_firebase_cfg';
+    const AUTH_MODE_KEY = 'tabungan_ber2_auth_mode'; // 'email' | 'anonymous'
 
     function getSavedCustomFirebaseConfig() {
       try {
@@ -359,19 +361,35 @@
         auth = getAuth(firebaseAppInstance);
         db = getFirestore(firebaseAppInstance);
 
+        const preferredAuthMode = localStorage.getItem(AUTH_MODE_KEY) || 'email';
+
         if (!usingCustomConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = auth.currentUser;
+          if (currentUser) subscribeToRoom(roomCode, false);
+        } else if (usingCustomConfig && preferredAuthMode === 'email') {
+          // Tunggu sesi login email yang tersimpan atau minta user login email di modal
+          onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            loggedInEmail = user && user.email ? user.email : null;
+            if (user && user.email) {
+              subscribeToRoom(roomCode, true);
+            } else {
+              isCloudConnected = false;
+              updateSyncIndicator(false, 'Menunggu Login Email Ber-2');
+              if (activeTab === 'berdua') render();
+            }
+          });
         } else {
           await signInAnonymously(auth);
+          currentUser = auth.currentUser;
+          loggedInEmail = null;
+          if (currentUser) subscribeToRoom(roomCode, usingCustomConfig);
         }
-        currentUser = auth.currentUser;
-        if (!currentUser) return;
-
-        subscribeToRoom(roomCode, usingCustomConfig);
       } catch (err) {
         console.error('Firebase init error:', err);
         isCloudConnected = false;
-        updateSyncIndicator(false, 'Gagal Konek Firebase (Cek Config/Rules)');
+        updateSyncIndicator(false, 'Gagal Konek Firebase (Cek Config/Auth)');
         if (activeTab === 'berdua') render();
       }
     }
@@ -411,7 +429,8 @@
 
       unsubRoom = onSnapshot(roomRef, (snap) => {
         isCloudConnected = true;
-        updateSyncIndicator(true, `Live (${roomCode})`);
+        const syncBadgeText = loggedInEmail ? `Live (${loggedInEmail.split('@')[0]})` : `Live (${roomCode})`;
+        updateSyncIndicator(true, syncBadgeText);
         if (snap.exists()) {
           const remoteData = snap.data();
           if (remoteData && remoteData.payload) {
@@ -768,23 +787,22 @@
         <!-- FILTER PROFIL: GABUNGAN | PARTNER 1 | PARTNER 2 -->
         ${renderFilterSegmentControl()}
 
-        <!-- HERO CARD: PEMISAHAN SALDO TERKUMPUL AWAL VS PROYEKSI TAHUN AKTIF -->
-        <section class="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-700 to-emerald-800 text-white p-5 shadow-lg shadow-emerald-900/15 space-y-3.5">
+        <!-- KARTU HERO TOTAL AKUMULASI TABUNGAN -->
+        <section class="rounded-3xl bg-gradient-to-br from-emerald-600 via-teal-600 to-emerald-700 text-white p-4 shadow-lg shadow-emerald-600/20 relative overflow-hidden space-y-3">
           <div class="flex items-start justify-between gap-2">
             <div>
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-emerald-50">
-                <span>🎯</span> TOTAL AKUMULASI (${filterDisplay.toUpperCase()})
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-emerald-50 border border-white/20">
+                TOTAL AKUMULASI (${filterDisplay.toUpperCase()})
               </span>
-              <div class="mt-1.5 text-2xl sm:text-3xl font-extrabold tracking-tight">
+              <div class="text-2xl sm:text-3xl font-extrabold tracking-tight mt-1.5">
                 ${formatRp(grandTotal)}
               </div>
-              <p class="text-[11px] text-emerald-100/90 mt-0.5">
-                Saldo Terkumpul + Proyeksi Sisa ${yr}
+              <p class="text-[11px] text-emerald-100 mt-0.5">
+                Saldo Terkumpul + Proyeksi Tahun ${yr}
               </p>
             </div>
-            <button onclick="openTargetModal()" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white active:scale-95 transition flex items-center gap-1 text-[11px] font-bold" title="Isi Saldo Awal & Target">
-              <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
-              <span>Atur</span>
+            <button onclick="openTargetModal()" class="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition active:scale-95" title="Atur Saldo Awal & Target">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
             </button>
           </div>
 
@@ -1358,56 +1376,117 @@
     window.openFirebaseConfigModal = function () {
       const existing = getSavedCustomFirebaseConfig();
       const prettyExisting = existing ? JSON.stringify(existing, null, 2) : '';
-      const securityRulesSnippet = `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /couple_finance_rooms/{roomId} {\n      allow get, write: if request.auth != null && roomId.size() >= 10;\n      allow list: if false;\n    }\n  }\n}`;
+      const authMode = localStorage.getItem(AUTH_MODE_KEY) || 'email';
+      const emailRulesSnippet = `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /couple_finance_rooms/{roomId} {\n      allow read, write: if request.auth != null\n        && request.auth.token.email in [\n          "emailkamu@gmail.com",\n          "emailpasangan@gmail.com"\n        ];\n    }\n  }\n}`;
 
       openModal(`
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-slate-800">🔥 Mode Firebase Real-Time</h3>
-            <p class="text-[11px] text-slate-400">Hubungkan ke project Firebase gratis milikmu sendiri</p>
+            <h3 class="text-base font-extrabold text-slate-800">🔐 Cloud Real-Time Khusus 2 Email</h3>
+            <p class="text-[11px] text-slate-400">Hanya email kamu & pasangan yang diizinkan masuk</p>
           </div>
           <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
         </div>
 
+        ${existing && authMode === 'email' ? `
+          <div class="mb-3 p-3.5 rounded-2xl border ${loggedInEmail ? 'bg-emerald-50 border-emerald-200' : 'bg-sky-50 border-sky-200'} space-y-2.5 text-xs">
+            ${loggedInEmail ? `
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-[10px] font-bold text-emerald-700 uppercase">Sedang Login Sebagai</div>
+                  <div class="font-extrabold text-emerald-950">${loggedInEmail}</div>
+                </div>
+                <button type="button" onclick="logoutFirebaseEmail()" class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 font-bold text-[11px]">Keluar</button>
+              </div>
+            ` : `
+              <div class="font-extrabold text-sky-950">Masuk dengan Akun Email Terdaftar</div>
+              <form onsubmit="loginFirebaseEmail(event)" class="space-y-2">
+                <input type="email" id="fbLoginEmail" required placeholder="Email kamu / pasangan" class="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-semibold" />
+                <input type="password" id="fbLoginPassword" required placeholder="Password akun Firebase" class="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-semibold" />
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold">Login & Sinkronkan Data</button>
+              </form>
+            `}
+          </div>
+        ` : ''}
+
         <form onsubmit="saveFirebaseConfig(event)" class="space-y-3 text-xs">
-          <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 text-[11px] text-sky-950 space-y-1">
-            <div class="font-extrabold">Langkah Singkat Setup Firebase Gratis:</div>
-            <ol class="list-decimal pl-4 space-y-0.5 text-sky-900">
-              <li>Buka <strong>console.firebase.google.com</strong> → Buat Project baru.</li>
-              <li>Aktifkan <strong>Authentication → Sign-in method → Anonymous</strong>.</li>
-              <li>Buat <strong>Firestore Database</strong> (Production mode), lalu pasang Rules keamanan di bawah.</li>
-              <li>Buka <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong>, lalu tempel <code>firebaseConfig</code> ke kotak di bawah.</li>
+          <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-950 space-y-1">
+            <div class="font-extrabold">Cara Setup Login 2 Email di Firebase Console:</div>
+            <ol class="list-decimal pl-4 space-y-0.5 text-amber-900">
+              <li>Buka <strong>Security → Authentication → Sign-in method</strong>, aktifkan <strong>Email/Password</strong>.</li>
+              <li>Masuk ke tab <strong>Users</strong> di Authentication → klik <strong>Add user</strong> untuk mendaftarkan <strong>emailmu</strong> & <strong>email pasangan</strong> (jangan buat tombol daftar umum agar orang lain tidak bisa mendaftar).</li>
+              <li>Di <strong>Databases & Storage → Firestore → Rules</strong>, tempel aturan keamanan 2 email di bawah lalu klik <strong>Publish</strong>.</li>
             </ol>
           </div>
 
           <div>
-            <label class="font-bold text-slate-600 block mb-1">Tempel firebaseConfig (JSON / Objek JS dari Firebase)</label>
-            <textarea id="fbConfigTextarea" rows="5" placeholder='{\n  "apiKey": "AIzaSy...",\n  "authDomain": "project-kamu.firebaseapp.com",\n  "projectId": "project-kamu",\n  "appId": "1:123456:web:abcdef"\n}' class="w-full p-2.5 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500">${prettyExisting}</textarea>
+            <label class="font-bold text-slate-600 block mb-1">Metode Autentikasi Cloud</label>
+            <select id="fbAuthModeSelect" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
+              <option value="email" ${authMode === 'email' ? 'selected' : ''}>🔐 Login Email & Password (Paling Aman — Khusus 2 Email)</option>
+              <option value="anonymous" ${authMode === 'anonymous' ? 'selected' : ''}>⚡ Tanpa Login Email (Anonymous + Kode Ruang Acak)</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="font-bold text-slate-600 block mb-1">Tempel firebaseConfig dari Project Settings</label>
+            <textarea id="fbConfigTextarea" rows="4" placeholder='{\n  "apiKey": "AIzaSy...",\n  "authDomain": "project-kamu.firebaseapp.com",\n  "projectId": "project-kamu",\n  "appId": "1:123456:web:abcdef"\n}' class="w-full p-2.5 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500">${prettyExisting}</textarea>
           </div>
 
           <details class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
-            <summary class="font-extrabold text-slate-700 cursor-pointer">🔒 Lihat Firestore Security Rules (Disarankan)</summary>
-            <pre class="mt-2 p-2 rounded-lg bg-slate-900 text-emerald-300 font-mono text-[10px] overflow-x-auto select-all">${securityRulesSnippet}</pre>
+            <summary class="font-extrabold text-slate-700 cursor-pointer">🔒 Salin Firestore Rules Khusus 2 Email</summary>
+            <pre class="mt-2 p-2 rounded-lg bg-slate-900 text-emerald-300 font-mono text-[10px] overflow-x-auto select-all">${emailRulesSnippet}</pre>
           </details>
 
           <div class="flex gap-2 pt-1">
             ${existing ? `<button type="button" onclick="clearFirebaseConfig()" class="px-3.5 py-3 rounded-2xl bg-rose-50 text-rose-600 font-bold">Putuskan</button>` : ''}
-            <button type="submit" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm">Simpan & Hubungkan</button>
+            <button type="submit" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm">Simpan Config</button>
           </div>
         </form>
       `);
     };
 
+    window.loginFirebaseEmail = async function (e) {
+      e.preventDefault();
+      if (!auth) {
+        showToast('Simpan firebaseConfig terlebih dahulu.');
+        return;
+      }
+      const email = document.getElementById('fbLoginEmail').value.trim();
+      const pass = document.getElementById('fbLoginPassword').value;
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+        closeModal();
+        showToast(`Berhasil login sebagai ${email}!`);
+      } catch (err) {
+        console.error('Login email error:', err);
+        showToast('Email atau password salah / belum didaftarkan di Firebase.');
+      }
+    };
+
+    window.logoutFirebaseEmail = async function () {
+      if (!auth) return;
+      try {
+        await signOut(auth);
+        loggedInEmail = null;
+        isCloudConnected = false;
+        closeModal();
+        showToast('Berhasil keluar dari akun email.');
+        render();
+      } catch (err) {
+        showToast('Gagal keluar akun.');
+      }
+    };
+
     window.saveFirebaseConfig = function (e) {
       e.preventDefault();
       const raw = document.getElementById('fbConfigTextarea').value.trim();
+      const chosenMode = document.getElementById('fbAuthModeSelect').value;
       if (!raw) {
         showToast('Tempel kode firebaseConfig terlebih dahulu.');
         return;
       }
 
       try {
-        // Mendukung baik format JSON murni maupun cuplikan JS "const firebaseConfig = { ... };"
         const objMatch = raw.match(/\{[\s\S]*\}/);
         if (!objMatch) throw new Error('Format tidak dikenali');
         const normalizedJson = objMatch[0]
@@ -1422,9 +1501,15 @@
         }
 
         localStorage.setItem(FIREBASE_CFG_KEY, JSON.stringify(parsed));
-        closeModal();
-        showToast('Menghubungkan ke Firebase...');
-        initFirebaseSync();
+        localStorage.setItem(AUTH_MODE_KEY, chosenMode);
+        showToast(chosenMode === 'email' ? 'Config tersimpan! Silakan login email di atas.' : 'Menghubungkan ke Firebase...');
+        initFirebaseSync().then(() => {
+          if (chosenMode === 'email') {
+            openFirebaseConfigModal();
+          } else {
+            closeModal();
+          }
+        });
       } catch (err) {
         showToast('Format config belum valid. Salin bagian { apiKey: ..., projectId: ... } dari Firebase.');
       }
