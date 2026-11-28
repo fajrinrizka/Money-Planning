@@ -159,7 +159,7 @@
 
   <!-- FIREBASE REAL-TIME SYNC MODULE + LOGIKA APLIKASI -->
   <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
@@ -270,14 +270,29 @@
     // =========================================================================
     // 2. PENYIMPANAN LOKAL & KONEKSI REAL-TIME CLOUD (FIREBASE FIRESTORE)
     // =========================================================================
+    let firebaseAppInstance = null;
     let db = null;
     let auth = null;
     let currentUser = null;
     let unsubRoom = null;
     let isCloudConnected = false;
     let currentStatusLabel = 'Mode Lokal';
+    let isApplyingRemoteUpdate = false;
 
     const STORAGE_PREFIX = 'tabungan_ber2_room_v2_';
+    const FIREBASE_CFG_KEY = 'tabungan_ber2_custom_firebase_cfg';
+
+    function getSavedCustomFirebaseConfig() {
+      try {
+        const raw = localStorage.getItem(FIREBASE_CFG_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.apiKey && parsed.projectId) return parsed;
+        return null;
+      } catch (e) {
+        return null;
+      }
+    }
 
     function loadLocalState(code) {
       try {
@@ -311,16 +326,40 @@
 
     async function initFirebaseSync() {
       try {
-        if (typeof __firebase_config === 'undefined') {
+        if (unsubRoom) {
+          unsubRoom();
+          unsubRoom = null;
+        }
+        isCloudConnected = false;
+
+        // Prioritas 1: Config Firebase pribadi yang ditempel pengguna di UI (untuk GitHub Pages)
+        // Prioritas 2: Environment __firebase_config bawaan platform
+        let activeConfig = getSavedCustomFirebaseConfig();
+        let usingCustomConfig = Boolean(activeConfig);
+
+        if (!activeConfig && typeof __firebase_config !== 'undefined') {
+          activeConfig = JSON.parse(__firebase_config);
+        }
+
+        if (!activeConfig) {
           updateSyncIndicator(false, state.appSubtitle || 'Mode Lokal • Gaji Tgl 25 Bln Lalu');
           return;
         }
-        const firebaseConfig = JSON.parse(__firebase_config);
-        const app = initializeApp(firebaseConfig);
-        auth = getAuth(app);
-        db = getFirestore(app);
 
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        if (firebaseAppInstance) {
+          try {
+            await deleteApp(firebaseAppInstance);
+          } catch (e) {
+            // Abaikan jika instance sudah terhapus
+          }
+          firebaseAppInstance = null;
+        }
+
+        firebaseAppInstance = initializeApp(activeConfig, 'ber2-sync-' + Date.now());
+        auth = getAuth(firebaseAppInstance);
+        db = getFirestore(firebaseAppInstance);
+
+        if (!usingCustomConfig && typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
           await signInWithCustomToken(auth, __initial_auth_token);
         } else {
           await signInAnonymously(auth);
@@ -328,14 +367,24 @@
         currentUser = auth.currentUser;
         if (!currentUser) return;
 
-        subscribeToRoom(roomCode);
+        subscribeToRoom(roomCode, usingCustomConfig);
       } catch (err) {
         console.error('Firebase init error:', err);
-        updateSyncIndicator(false, state.appSubtitle || 'Mode Lokal • Gaji Tgl 25 Bln Lalu');
+        isCloudConnected = false;
+        updateSyncIndicator(false, 'Gagal Konek Firebase (Cek Config/Rules)');
+        if (activeTab === 'berdua') render();
       }
     }
 
-    function subscribeToRoom(code) {
+    function getRoomDocRef(code, isCustomFirebase) {
+      if (isCustomFirebase) {
+        // Jalur bersih untuk project Firebase pribadi pengguna
+        return doc(db, 'couple_finance_rooms', code);
+      }
+      return doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_clean_rooms', code);
+    }
+
+    function subscribeToRoom(code, isCustomFirebase = Boolean(getSavedCustomFirebaseConfig())) {
       const sanitized = code.replace(/[^a-z0-9-_]/gi, '').toLowerCase() || generateSafeRoomCode();
       roomCode = sanitized;
 
@@ -356,9 +405,9 @@
       }
       if (unsubRoom) unsubRoom();
 
-      const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_clean_rooms', roomCode);
+      const roomRef = getRoomDocRef(roomCode, isCustomFirebase);
 
-      updateSyncIndicator(false, 'Menghubungkan...');
+      updateSyncIndicator(false, 'Menghubungkan Cloud...');
 
       unsubRoom = onSnapshot(roomRef, (snap) => {
         isCloudConnected = true;
@@ -366,6 +415,7 @@
         if (snap.exists()) {
           const remoteData = snap.data();
           if (remoteData && remoteData.payload) {
+            isApplyingRemoteUpdate = true;
             const parsed = JSON.parse(remoteData.payload);
             const localActiveUser = state.activeUser;
             const localViewMode = state.viewMode;
@@ -383,21 +433,25 @@
             saveLocalState(roomCode);
             updateHeaderUI();
             render();
+            isApplyingRemoteUpdate = false;
           }
         } else {
           saveStateToCloud();
         }
+        if (activeTab === 'berdua') render();
       }, (error) => {
-        console.error('Snapshot error:', err);
+        console.error('Snapshot error:', error);
         isCloudConnected = false;
-        updateSyncIndicator(false, state.appSubtitle || 'Mode Lokal • Gaji Tgl 25 Bln Lalu');
+        updateSyncIndicator(false, 'Error Rules/Koneksi Cloud');
+        if (activeTab === 'berdua') render();
       });
     }
 
     async function saveStateToCloud() {
-      if (!db || !currentUser) return;
+      if (!db || !currentUser || isApplyingRemoteUpdate) return;
       try {
-        const roomRef = doc(db, 'artifacts', appId, 'public', 'data', 'couple_finance_clean_rooms', roomCode);
+        const isCustomFirebase = Boolean(getSavedCustomFirebaseConfig());
+        const roomRef = getRoomDocRef(roomCode, isCustomFirebase);
         await setDoc(roomRef, {
           payload: JSON.stringify(state),
           updatedAt: Date.now(),
@@ -405,6 +459,7 @@
         }, { merge: true });
       } catch (err) {
         console.error('Save error:', err);
+        showToast('Gagal sync ke Cloud (cek aturan Firestore).');
       }
     }
 
@@ -1162,6 +1217,7 @@
       const yr = Number(state.selectedYear);
       const projYear = getYearProjection(yr, 'Gabungan');
       const grandTotal = getGrandTotalAccumulation('Gabungan');
+      const savedCustomCfg = getSavedCustomFirebaseConfig();
 
       return `
         <!-- Kartu Edit Penamaan & Label Aplikasi -->
@@ -1189,8 +1245,8 @@
             <div class="flex items-center gap-2.5">
               <div class="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-xl">☁️</div>
               <div>
-                <h2 class="text-sm font-extrabold text-slate-800">Ruang Bersama (Room ID)</h2>
-                <p class="text-[11px] text-slate-500">Kode ruang unik agar data kalian tetap privat</p>
+                <h2 class="text-sm font-extrabold text-slate-800">Sinkronisasi Real-Time 2 HP</h2>
+                <p class="text-[11px] text-slate-500">Otomatis update di kedua HP tanpa kirim JSON</p>
               </div>
             </div>
             <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold ${isCloudConnected ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
@@ -1198,13 +1254,30 @@
             </span>
           </div>
 
-          <div class="flex gap-2">
-            <input type="text" id="roomCodeInput" value="${roomCode}" placeholder="Kode ruang rahasia ber-2" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500" />
-            <button onclick="changeRoomCode()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-white text-xs font-bold active:scale-95 transition">Gabung</button>
+          <div class="p-3 rounded-2xl ${savedCustomCfg ? 'bg-emerald-50/80 border border-emerald-200' : 'bg-amber-50/80 border border-amber-200'} flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[11px] font-extrabold ${savedCustomCfg ? 'text-emerald-900' : 'text-amber-900'}">
+                ${savedCustomCfg ? `🔥 Terhubung ke Project: ${savedCustomCfg.projectId}` : '⚡ Mode Lokal (Belum Pakai Server Real-Time)'}
+              </div>
+              <p class="text-[10px] ${savedCustomCfg ? 'text-emerald-700' : 'text-amber-800'} truncate">
+                ${savedCustomCfg ? 'Setiap perubahan langsung tersinkron ke HP pasangan.' : 'Tempel config Firebase gratis agar 2 HP tersinkron otomatis.'}
+              </p>
+            </div>
+            <button onclick="openFirebaseConfigModal()" class="shrink-0 px-3 py-1.5 rounded-xl ${savedCustomCfg ? 'bg-white text-emerald-700 border border-emerald-200' : 'bg-amber-600 text-white'} text-[11px] font-extrabold active:scale-95 transition">
+              ${savedCustomCfg ? 'Atur Cloud' : 'Aktifkan'}
+            </button>
+          </div>
+
+          <div class="space-y-1">
+            <label class="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Kode Ruang Rahasia (Samakan di 2 HP)</label>
+            <div class="flex gap-2">
+              <input type="text" id="roomCodeInput" value="${roomCode}" placeholder="Kode ruang rahasia ber-2" class="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-extrabold text-slate-800 bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500" />
+              <button onclick="changeRoomCode()" class="px-4 py-2.5 rounded-xl bg-slate-800 text-white text-xs font-bold active:scale-95 transition">Gabung</button>
+            </div>
           </div>
 
           <button onclick="copyInviteLink()" class="w-full py-2.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold transition">
-            🔗 Salin Link & Kode Ruang untuk Pasangan
+            🔗 Salin Link Undangan & Config untuk HP Pasangan
           </button>
         </section>
 
@@ -1249,6 +1322,247 @@
     // =========================================================================
     // 8. MODAL EDIT PENAMAAN, IMPOR EXCEL & AKSI INTERAKTIF
     // =========================================================================
+    function openModal(innerHTML) {
+      const backdrop = document.getElementById('modalBackdrop');
+      const box = document.getElementById('modalBox');
+      box.innerHTML = innerHTML;
+      backdrop.classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    window.closeModal = function () {
+      document.getElementById('modalBackdrop').classList.add('hidden');
+    };
+
+    document.getElementById('modalBackdrop').addEventListener('click', function (e) {
+      if (e.target === this) closeModal();
+    });
+
+    // Cek apakah URL membawa parameter ?fb=... (tautan undangan otomatis dari pasangan)
+    (function applyInviteFirebaseFromUrl() {
+      const fbParam = urlParams.get('fb');
+      if (!fbParam) return;
+      try {
+        const decoded = JSON.parse(atob(decodeURIComponent(fbParam)));
+        if (decoded && decoded.apiKey && decoded.projectId) {
+          localStorage.setItem(FIREBASE_CFG_KEY, JSON.stringify(decoded));
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete('fb');
+          window.history.replaceState({}, '', cleanUrl);
+        }
+      } catch (e) {
+        console.warn('Invalid fb invite param:', e);
+      }
+    })();
+
+    window.openFirebaseConfigModal = function () {
+      const existing = getSavedCustomFirebaseConfig();
+      const prettyExisting = existing ? JSON.stringify(existing, null, 2) : '';
+      const securityRulesSnippet = `rules_version = '2';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /couple_finance_rooms/{roomId} {\n      allow get, write: if request.auth != null && roomId.size() >= 10;\n      allow list: if false;\n    }\n  }\n}`;
+
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-800">🔥 Mode Firebase Real-Time</h3>
+            <p class="text-[11px] text-slate-400">Hubungkan ke project Firebase gratis milikmu sendiri</p>
+          </div>
+          <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
+        </div>
+
+        <form onsubmit="saveFirebaseConfig(event)" class="space-y-3 text-xs">
+          <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 text-[11px] text-sky-950 space-y-1">
+            <div class="font-extrabold">Langkah Singkat Setup Firebase Gratis:</div>
+            <ol class="list-decimal pl-4 space-y-0.5 text-sky-900">
+              <li>Buka <strong>console.firebase.google.com</strong> → Buat Project baru.</li>
+              <li>Aktifkan <strong>Authentication → Sign-in method → Anonymous</strong>.</li>
+              <li>Buat <strong>Firestore Database</strong> (Production mode), lalu pasang Rules keamanan di bawah.</li>
+              <li>Buka <strong>Project Settings → Your apps → Web (&lt;/&gt;)</strong>, lalu tempel <code>firebaseConfig</code> ke kotak di bawah.</li>
+            </ol>
+          </div>
+
+          <div>
+            <label class="font-bold text-slate-600 block mb-1">Tempel firebaseConfig (JSON / Objek JS dari Firebase)</label>
+            <textarea id="fbConfigTextarea" rows="5" placeholder='{\n  "apiKey": "AIzaSy...",\n  "authDomain": "project-kamu.firebaseapp.com",\n  "projectId": "project-kamu",\n  "appId": "1:123456:web:abcdef"\n}' class="w-full p-2.5 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500">${prettyExisting}</textarea>
+          </div>
+
+          <details class="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+            <summary class="font-extrabold text-slate-700 cursor-pointer">🔒 Lihat Firestore Security Rules (Disarankan)</summary>
+            <pre class="mt-2 p-2 rounded-lg bg-slate-900 text-emerald-300 font-mono text-[10px] overflow-x-auto select-all">${securityRulesSnippet}</pre>
+          </details>
+
+          <div class="flex gap-2 pt-1">
+            ${existing ? `<button type="button" onclick="clearFirebaseConfig()" class="px-3.5 py-3 rounded-2xl bg-rose-50 text-rose-600 font-bold">Putuskan</button>` : ''}
+            <button type="submit" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm">Simpan & Hubungkan</button>
+          </div>
+        </form>
+      `);
+    };
+
+    window.saveFirebaseConfig = function (e) {
+      e.preventDefault();
+      const raw = document.getElementById('fbConfigTextarea').value.trim();
+      if (!raw) {
+        showToast('Tempel kode firebaseConfig terlebih dahulu.');
+        return;
+      }
+
+      try {
+        // Mendukung baik format JSON murni maupun cuplikan JS "const firebaseConfig = { ... };"
+        const objMatch = raw.match(/\{[\s\S]*\}/);
+        if (!objMatch) throw new Error('Format tidak dikenali');
+        const normalizedJson = objMatch[0]
+          .replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":')
+          .replace(/'/g, '"')
+          .replace(/,\s*}/g, '}');
+        const parsed = JSON.parse(normalizedJson);
+
+        if (!parsed.apiKey || !parsed.projectId) {
+          showToast('Pastikan apiKey dan projectId ada di dalam config.');
+          return;
+        }
+
+        localStorage.setItem(FIREBASE_CFG_KEY, JSON.stringify(parsed));
+        closeModal();
+        showToast('Menghubungkan ke Firebase...');
+        initFirebaseSync();
+      } catch (err) {
+        showToast('Format config belum valid. Salin bagian { apiKey: ..., projectId: ... } dari Firebase.');
+      }
+    };
+
+    window.clearFirebaseConfig = function () {
+      localStorage.removeItem(FIREBASE_CFG_KEY);
+      if (unsubRoom) {
+        unsubRoom();
+        unsubRoom = null;
+      }
+      isCloudConnected = false;
+      updateSyncIndicator(false, state.appSubtitle || 'Mode Lokal • Gaji Tgl 25 Bln Lalu');
+      closeModal();
+      showToast('Kembali ke Mode Lokal HP.');
+      render();
+    };
+
+    window.openNamingModal = function () {
+      const yearsList = (state.years && state.years.length > 0) ? state.years : [2027, 2026];
+      openModal(`
+        <div class="flex items-center justify-between mb-3">
+          <div>
+            <h3 class="text-base font-extrabold text-slate-800">✏️ Edit Penamaan & Label</h3>
+            <p class="text-[11px] text-slate-400">Sesuaikan nama panggilan & label tampilan</p>
+          </div>
+          <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
+        </div>
+        <form onsubmit="submitNamingSettings(event)" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-bold text-slate-600 block mb-1">Judul Aplikasi</label>
+              <input type="text" id="nmAppTitle" required value="${state.appTitle}" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" />
+            </div>
+            <div>
+              <label class="font-bold text-slate-600 block mb-1">Subjudul Header</label>
+              <input type="text" id="nmAppSubtitle" value="${state.appSubtitle}" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="font-bold text-pink-700 block mb-1">Emoji 1</label>
+              <input type="text" id="nmP1Emoji" maxlength="4" value="${state.partner1Emoji || '👩🏻'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
+            </div>
+            <div class="col-span-2">
+              <label class="font-bold text-pink-700 block mb-1">Nama Orang 1</label>
+              <input type="text" id="nmP1Name" required value="${state.partner1}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="font-bold text-sky-700 block mb-1">Emoji 2</label>
+              <input type="text" id="nmP2Emoji" maxlength="4" value="${state.partner2Emoji || '🧑🏻'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
+            </div>
+            <div class="col-span-2">
+              <label class="font-bold text-sky-700 block mb-1">Nama Orang 2</label>
+              <input type="text" id="nmP2Name" required value="${state.partner2}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="font-bold text-slate-600 block mb-1">Emoji Bersama</label>
+              <input type="text" id="nmCombEmoji" maxlength="4" value="${state.combinedEmoji || '💑'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
+            </div>
+            <div class="col-span-2">
+              <label class="font-bold text-slate-600 block mb-1">Label Tab Gabungan</label>
+              <input type="text" id="nmCombLabel" required value="${state.combinedLabel || 'Gabungan'}" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold" />
+            </div>
+          </div>
+
+          <div class="pt-1 border-t border-slate-100 space-y-2">
+            <label class="font-bold text-slate-600 block">Label Tab Tahun</label>
+            <div class="grid grid-cols-2 gap-2">
+              ${yearsList.map(yr => `
+                <div>
+                  <span class="text-[10px] text-slate-400 block mb-0.5">Tahun ${yr}</span>
+                  <input type="text" data-year-label="${yr}" value="${getYearDisplayLabel(yr)}" class="w-full p-2 rounded-xl border border-slate-200 font-bold text-xs" />
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="flex gap-2 pt-2">
+            <button type="button" onclick="resetNamingDefaults()" class="px-3.5 py-3 rounded-2xl bg-slate-100 text-slate-600 font-bold">Default</button>
+            <button type="submit" class="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm">Simpan Penamaan</button>
+          </div>
+        </form>
+      `);
+    };
+
+    window.submitNamingSettings = function (e) {
+      e.preventDefault();
+      const oldP1 = state.partner1;
+      const oldP2 = state.partner2;
+      const newP1 = document.getElementById('nmP1Name').value.trim() || 'Rizka';
+      const newP2 = document.getElementById('nmP2Name').value.trim() || 'Ayang';
+
+      // Perbarui kepemilikan transaksi & pinjaman agar tetap sinkron dengan nama baru
+      state.transactions.forEach(t => {
+        if (t.owner === oldP1) t.owner = newP1;
+        else if (t.owner === oldP2) t.owner = newP2;
+      });
+      state.loans.forEach(l => {
+        if (l.owner === oldP1) l.owner = newP1;
+        else if (l.owner === oldP2) l.owner = newP2;
+      });
+
+      if (state.activeUser === oldP1) state.activeUser = newP1;
+      else if (state.activeUser === oldP2) state.activeUser = newP2;
+
+      if (state.viewMode === oldP1) state.viewMode = newP1;
+      else if (state.viewMode === oldP2) state.viewMode = newP2;
+
+      state.appTitle = document.getElementById('nmAppTitle').value.trim() || 'Tabungan Ber-2';
+      state.appSubtitle = document.getElementById('nmAppSubtitle').value.trim() || 'Gaji Tgl 25 Bln Lalu';
+      state.partner1Emoji = document.getElementById('nmP1Emoji').value.trim() || '👩🏻';
+      state.partner1 = newP1;
+      state.partner2Emoji = document.getElementById('nmP2Emoji').value.trim() || '🧑🏻';
+      state.partner2 = newP2;
+      state.combinedEmoji = document.getElementById('nmCombEmoji').value.trim() || '💑';
+      state.combinedLabel = document.getElementById('nmCombLabel').value.trim() || 'Gabungan';
+
+      if (!state.yearLabels) state.yearLabels = {};
+      document.querySelectorAll('[data-year-label]').forEach(inp => {
+        const yrKey = inp.dataset.yearLabel;
+        state.yearLabels[yrKey] = inp.value.trim() || `✨ Rencana ${yrKey}`;
+      });
+
+      saveState();
+      updateHeaderUI();
+      closeModal();
+      showToast('Penamaan berhasil diperbarui!');
+      render();
+    };
+
     function parseRupiahCell(val) {
       if (typeof val === 'number') return Math.round(val);
       if (!val) return 0;
@@ -1528,14 +1842,18 @@
     window.copyInviteLink = function () {
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomCode);
-      const shareStr = `Yuk catat keuangan ber-2 di ruang kita!\nKode Ruang: ${roomCode}\nLink: ${url.toString()}`;
+      const customCfg = getSavedCustomFirebaseConfig();
+      if (customCfg) {
+        url.searchParams.set('fb', encodeURIComponent(btoa(JSON.stringify(customCfg))));
+      }
+      const shareStr = `Yuk catat keuangan ber-2 di ruang kita!\nKode Ruang: ${roomCode}\nLink Otomatis Terhubung: ${url.toString()}`;
       const ta = document.createElement('textarea');
       ta.value = shareStr;
       document.body.appendChild(ta);
       ta.select();
       document.execCommand('copy');
       document.body.removeChild(ta);
-      showToast('Link & kode ruang disalin!');
+      showToast(customCfg ? 'Link undangan + koneksi Cloud disalin!' : 'Link & kode ruang disalin!');
     };
 
     // Modal Tambah Tahun Baru (mis. 2028)
