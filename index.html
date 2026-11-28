@@ -1543,6 +1543,10 @@
               🧹 Kosongkan Rp 0
             </button>
           </div>
+          <button onclick="openDeleteAllDataModal()" class="w-full py-2.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-2xs active:scale-[0.99] transition flex items-center justify-center gap-1.5">
+            <span>🗑️</span>
+            <span>Hapus Semua Data (Input Ulang dari Awal)</span>
+          </button>
         </section>
       `;
     }
@@ -2831,6 +2835,62 @@
       render();
     };
 
+    // Modal & eksekusi hapus total seluruh data (transaksi, cicilan, saldo, target & cache lokal)
+    window.openDeleteAllDataModal = function () {
+      openModal(`
+        <div class="space-y-3 text-center">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl">🗑️</div>
+          <h3 class="text-base font-extrabold text-slate-800">Hapus Semua Data Permanen?</h3>
+          <p class="text-xs text-slate-500 leading-relaxed">
+            Seluruh <strong>transaksi bulanan</strong>, <strong>pinjaman/cicilan</strong>, <strong>saldo awal</strong>, <strong>target tabungan</strong>, dan data lokal ruang ini akan dihapus total agar Anda bisa input ulang dari awal.
+          </p>
+          <div class="flex gap-2 pt-2">
+            <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">Batal</button>
+            <button onclick="confirmDeleteAllData()" class="flex-1 py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-sm transition">Ya, Hapus Semua Data</button>
+          </div>
+        </div>
+      `);
+    };
+
+    window.confirmDeleteAllData = async function () {
+      const preservedNaming = {
+        appTitle: state.appTitle,
+        appSubtitle: state.appSubtitle,
+        partner1: state.partner1,
+        partner1Emoji: state.partner1Emoji,
+        partner2: state.partner2,
+        partner2Emoji: state.partner2Emoji,
+        combinedLabel: state.combinedLabel,
+        combinedEmoji: state.combinedEmoji,
+        yearLabels: { ...state.yearLabels },
+        activeUser: state.activeUser,
+        years: [...DEFAULT_STATE.years],
+        selectedYear: DEFAULT_STATE.selectedYear,
+        selectedMonth: DEFAULT_STATE.selectedMonth
+      };
+
+      state = {
+        ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+        ...preservedNaming,
+        transactions: [],
+        loans: [],
+        importedLoanSummaryMonths: {}
+      };
+
+      try {
+        localStorage.removeItem(STORAGE_PREFIX + roomCode);
+      } catch (err) {
+        console.warn('Failed clearing local room cache:', err);
+      }
+
+      saveLocalState(roomCode);
+      await saveStateToCloud();
+
+      updateHeaderUI();
+      closeModal();
+      showToast('Semua data berhasil dihapus! Siap input ulang.');
+      render();
+    };
     // =========================================================================
     // 10. RENDER UTAMA & INISIALISASI
     // =========================================================================
