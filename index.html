@@ -160,7 +160,7 @@
   <!-- FIREBASE REAL-TIME SYNC MODULE + LOGIKA APLIKASI -->
   <script type="module">
     import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import { getAuth, signInAnonymously, signInWithCustomToken, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken, signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
     import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // =========================================================================
@@ -367,8 +367,8 @@
           await signInWithCustomToken(auth, __initial_auth_token);
           currentUser = auth.currentUser;
           if (currentUser) subscribeToRoom(roomCode, false);
-        } else if (usingCustomConfig && preferredAuthMode === 'email') {
-          // Tunggu sesi login email yang tersimpan atau minta user login email di modal
+        } else if (usingCustomConfig && (preferredAuthMode === 'email' || preferredAuthMode === 'google')) {
+          // Tunggu sesi login Google / Email yang tersimpan atau minta user login di modal
           onAuthStateChanged(auth, (user) => {
             currentUser = user;
             loggedInEmail = user && user.email ? user.email : null;
@@ -376,7 +376,7 @@
               subscribeToRoom(roomCode, true);
             } else {
               isCloudConnected = false;
-              updateSyncIndicator(false, 'Menunggu Login Email Ber-2');
+              updateSyncIndicator(false, 'Menunggu Login Akun Ber-2');
               if (activeTab === 'berdua') render();
             }
           });
@@ -1382,13 +1382,13 @@
       openModal(`
         <div class="flex items-center justify-between mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-slate-800">🔐 Cloud Real-Time Khusus 2 Email</h3>
+            <h3 class="text-base font-extrabold text-slate-800">🔐 Cloud Real-Time Khusus 2 Akun</h3>
             <p class="text-[11px] text-slate-400">Hanya email kamu & pasangan yang diizinkan masuk</p>
           </div>
           <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
         </div>
 
-        ${existing && authMode === 'email' ? `
+        ${existing && (authMode === 'email' || authMode === 'google') ? `
           <div class="mb-3 p-3.5 rounded-2xl border ${loggedInEmail ? 'bg-emerald-50 border-emerald-200' : 'bg-sky-50 border-sky-200'} space-y-2.5 text-xs">
             ${loggedInEmail ? `
               <div class="flex items-center justify-between gap-2">
@@ -1399,11 +1399,20 @@
                 <button type="button" onclick="logoutFirebaseEmail()" class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-rose-600 font-bold text-[11px]">Keluar</button>
               </div>
             ` : `
-              <div class="font-extrabold text-sky-950">Masuk dengan Akun Email Terdaftar</div>
+              <div class="font-extrabold text-sky-950">Masuk dengan Akun Terdaftar</div>
+              <button type="button" onclick="loginFirebaseGoogle()" class="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-extrabold flex items-center justify-center gap-2 shadow-2xs active:scale-95 transition">
+                <span class="text-base">G</span>
+                <span>Lanjutkan dengan Google</span>
+              </button>
+              <div class="relative flex py-1 items-center">
+                <div class="flex-grow border-t border-sky-200"></div>
+                <span class="shrink mx-2 text-[10px] text-sky-700 font-semibold">atau pakai Email & Password</span>
+                <div class="flex-grow border-t border-sky-200"></div>
+              </div>
               <form onsubmit="loginFirebaseEmail(event)" class="space-y-2">
                 <input type="email" id="fbLoginEmail" required placeholder="Email kamu / pasangan" class="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-semibold" />
                 <input type="password" id="fbLoginPassword" required placeholder="Password akun Firebase" class="w-full p-2.5 rounded-xl border border-slate-200 bg-white font-semibold" />
-                <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold">Login & Sinkronkan Data</button>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold">Login Email & Sinkronkan</button>
               </form>
             `}
           </div>
@@ -1411,19 +1420,20 @@
 
         <form onsubmit="saveFirebaseConfig(event)" class="space-y-3 text-xs">
           <div class="bg-amber-50 border border-amber-200 rounded-2xl p-3 text-[11px] text-amber-950 space-y-1">
-            <div class="font-extrabold">Cara Setup Login 2 Email di Firebase Console:</div>
+            <div class="font-extrabold">Cara Setup Login Google / Email di Firebase Console:</div>
             <ol class="list-decimal pl-4 space-y-0.5 text-amber-900">
-              <li>Buka <strong>Security → Authentication → Sign-in method</strong>, aktifkan <strong>Email/Password</strong>.</li>
-              <li>Masuk ke tab <strong>Users</strong> di Authentication → klik <strong>Add user</strong> untuk mendaftarkan <strong>emailmu</strong> & <strong>email pasangan</strong> (jangan buat tombol daftar umum agar orang lain tidak bisa mendaftar).</li>
-              <li>Di <strong>Databases & Storage → Firestore → Rules</strong>, tempel aturan keamanan 2 email di bawah lalu klik <strong>Publish</strong>.</li>
+              <li>Buka <strong>Security → Authentication → Sign-in method</strong>, aktifkan <strong>Google</strong> (dan/atau <strong>Email/Password</strong>).</li>
+              <li>Untuk Login Google: pastikan domain GitHub Pages kamu (<code>fajrinrizka.github.io</code>) sudah ada di <strong>Authentication → Settings → Authorized domains</strong>.</li>
+              <li>Di <strong>Databases & Storage → Firestore → Rules</strong>, tempel aturan keamanan 2 email di bawah lalu klik <strong>Publish</strong> (akun Gmail lain otomatis ditolak server).</li>
             </ol>
           </div>
 
           <div>
             <label class="font-bold text-slate-600 block mb-1">Metode Autentikasi Cloud</label>
             <select id="fbAuthModeSelect" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
-              <option value="email" ${authMode === 'email' ? 'selected' : ''}>🔐 Login Email & Password (Paling Aman — Khusus 2 Email)</option>
-              <option value="anonymous" ${authMode === 'anonymous' ? 'selected' : ''}>⚡ Tanpa Login Email (Anonymous + Kode Ruang Acak)</option>
+              <option value="google" ${authMode === 'google' ? 'selected' : ''}>🔵 Login dengan Akun Google (Praktis 1 Klik di HP)</option>
+              <option value="email" ${authMode === 'email' ? 'selected' : ''}>🔐 Login Email & Password</option>
+              <option value="anonymous" ${authMode === 'anonymous' ? 'selected' : ''}>⚡ Tanpa Login (Anonymous + Kode Ruang Acak)</option>
             </select>
           </div>
 
@@ -1443,6 +1453,23 @@
           </div>
         </form>
       `);
+    };
+
+    window.loginFirebaseGoogle = async function () {
+      if (!auth) {
+        showToast('Simpan firebaseConfig terlebih dahulu.');
+        return;
+      }
+      try {
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: 'select_account' });
+        const res = await signInWithPopup(auth, provider);
+        closeModal();
+        showToast(`Berhasil login Google: ${res.user.email}`);
+      } catch (err) {
+        console.error('Google login error:', err);
+        showToast('Gagal login Google. Cek Authorized domains di Firebase.');
+      }
     };
 
     window.loginFirebaseEmail = async function (e) {
@@ -1502,9 +1529,9 @@
 
         localStorage.setItem(FIREBASE_CFG_KEY, JSON.stringify(parsed));
         localStorage.setItem(AUTH_MODE_KEY, chosenMode);
-        showToast(chosenMode === 'email' ? 'Config tersimpan! Silakan login email di atas.' : 'Menghubungkan ke Firebase...');
+        showToast((chosenMode === 'email' || chosenMode === 'google') ? 'Config tersimpan! Silakan login akun di atas.' : 'Menghubungkan ke Firebase...');
         initFirebaseSync().then(() => {
-          if (chosenMode === 'email') {
+          if (chosenMode === 'email' || chosenMode === 'google') {
             openFirebaseConfigModal();
           } else {
             closeModal();
