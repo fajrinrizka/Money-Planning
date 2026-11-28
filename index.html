@@ -9,6 +9,7 @@
   <title>Tabungan Ber-2 • Perencanaan Keuangan Pasangan</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     * {
@@ -1220,6 +1221,10 @@
 
         <!-- Export Excel, Backup JSON & Reset -->
         <section class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-2xs space-y-2.5">
+          <button onclick="openExcelImportModal()" class="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-extrabold shadow-xs active:scale-[0.99] transition flex items-center justify-center gap-2">
+            <span>📋</span>
+            <span>Impor Masal dari Excel (Copy-Paste / File .xlsx)</span>
+          </button>
           <div class="grid grid-cols-2 gap-2">
             <button onclick="exportCSV()" class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition">
               📊 Unduh Excel (CSV)
@@ -1242,152 +1247,230 @@
     }
 
     // =========================================================================
-    // 8. MODAL EDIT PENAMAAN & AKSI INTERAKTIF
+    // 8. MODAL EDIT PENAMAAN, IMPOR EXCEL & AKSI INTERAKTIF
     // =========================================================================
-    function openModal(html) {
-      document.getElementById('modalBox').innerHTML = html;
-      document.getElementById('modalBackdrop').classList.remove('hidden');
-      if (window.lucide) window.lucide.createIcons();
+    function parseRupiahCell(val) {
+      if (typeof val === 'number') return Math.round(val);
+      if (!val) return 0;
+      const str = String(val).replace(/rp|\s/gi, '').trim();
+      if (!str || str === '-') return 0;
+      // Tangani format Indonesia "2.300.000,00" atau "2.300.000"
+      const withoutDecimals = str.replace(/,\d{1,2}$/, '');
+      const digitsOnly = withoutDecimals.replace(/[^\d-]/g, '');
+      return Number(digitsOnly) || 0;
     }
 
-    window.closeModal = function () {
-      document.getElementById('modalBackdrop').classList.add('hidden');
-    };
+    function normalizeMonthCell(val) {
+      if (!val) return null;
+      const clean = String(val).trim().toLowerCase();
+      const map = {
+        januari: 'Januari', jan: 'Januari',
+        februari: 'Februari', feb: 'Februari',
+        maret: 'Maret', mar: 'Maret',
+        april: 'April', apr: 'April',
+        mei: 'Mei', may: 'Mei',
+        juni: 'Juni', jun: 'Juni',
+        juli: 'Juli', jul: 'Juli',
+        agustus: 'Agustus', agu: 'Agustus', ags: 'Agustus', aug: 'Agustus',
+        september: 'September', sep: 'September',
+        oktober: 'Oktober', okt: 'Oktober', oct: 'Oktober',
+        november: 'November', nov: 'November',
+        desember: 'Desember', des: 'Desember', dec: 'Desember'
+      };
+      return map[clean] || null;
+    }
 
-    document.getElementById('modalBackdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'modalBackdrop') closeModal();
-    });
+    function formatExcelDateValue(val) {
+      if (typeof val === 'number' && val > 20000 && val < 80000) {
+        const utcDays = Math.floor(val - 25569);
+        const d = new Date(utcDays * 86400 * 1000);
+        return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+      }
+      return String(val || '').trim();
+    }
 
-    // Modal Edit Penamaan & Label Lengkap
-    window.openNamingModal = function () {
-      const yearsList = (state.years && state.years.length > 0) ? state.years : [2027, 2026];
+    window.openExcelImportModal = function () {
+      const yr = Number(state.selectedYear);
       openModal(`
-        <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center justify-between mb-3">
           <div>
-            <h3 class="text-base font-extrabold text-slate-800">✏️ Edit Penamaan & Label</h3>
-            <p class="text-[11px] text-slate-400">Otomatis memperbarui seluruh halaman</p>
+            <h3 class="text-base font-extrabold text-slate-800">📋 Impor Masal dari Excel</h3>
+            <p class="text-[11px] text-slate-400">Blok tabel di Excel → Copy → Paste di bawah ini</p>
           </div>
           <button onclick="closeModal()" class="p-1.5 rounded-full bg-slate-100 text-slate-500">✕</button>
         </div>
-        <form onsubmit="submitNamingSettings(event)" class="space-y-3 text-xs">
-          <div class="grid grid-cols-1 gap-2.5">
+
+        <form onsubmit="submitExcelPaste(event)" class="space-y-3 text-xs">
+          <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="font-bold text-slate-600 block mb-1">Judul Aplikasi</label>
-              <input type="text" id="nmAppTitle" required value="${state.appTitle || 'Tabungan Ber-2'}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold text-slate-800" />
+              <label class="font-bold text-slate-600 block mb-1">Jenis Tabel Excel</label>
+              <select id="impTableType" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
+                <option value="routine">Pengeluaran Rutin Bulanan</option>
+                <option value="income">Pemasukan (Gaji Tgl 25)</option>
+                <option value="other">Pengeluaran Lain-lain</option>
+                <option value="loan">Pinjaman Online / Cicilan</option>
+              </select>
             </div>
             <div>
-              <label class="font-bold text-slate-600 block mb-1">Subjudul Header</label>
-              <input type="text" id="nmAppSubtitle" required value="${state.appSubtitle || 'Mode Lokal • Gaji Tgl 25 Bln Lalu'}" class="w-full p-2.5 rounded-xl border border-slate-200 font-semibold text-slate-700" />
+              <label class="font-bold text-slate-600 block mb-1">Pemilik Data</label>
+              <select id="impOwner" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold bg-white">
+                <option value="${state.partner1}" selected>${state.partner1Emoji || '👩🏻'} ${state.partner1}</option>
+                <option value="${state.partner2}">${state.partner2Emoji || '🧑🏻'} ${state.partner2}</option>
+              </select>
             </div>
           </div>
 
-          <div class="grid grid-cols-4 gap-2">
-            <div>
-              <label class="font-bold text-slate-600 block mb-1">Emoji 1</label>
-              <input type="text" id="nmP1Emoji" required maxlength="4" value="${state.partner1Emoji || '👩🏻'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
-            </div>
-            <div class="col-span-3">
-              <label class="font-bold text-slate-600 block mb-1">Nama Orang 1</label>
-              <input type="text" id="nmP1Name" required value="${state.partner1}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold text-slate-800" />
-            </div>
+          <div class="bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 text-[11px] text-amber-900 leading-relaxed">
+            <strong>Cara Paling Cepat:</strong> Buka Excel kamu, blok isi tabelnya (misal kolom <em>Bulan | Deskripsi | Nilai</em> untuk Jan–Des, termasuk sel bulan yang ter-merge), tekan <strong>Ctrl+C</strong>, lalu tempel di kotak bawah (<strong>Ctrl+V</strong>).
           </div>
 
-          <div class="grid grid-cols-4 gap-2">
-            <div>
-              <label class="font-bold text-slate-600 block mb-1">Emoji 2</label>
-              <input type="text" id="nmP2Emoji" required maxlength="4" value="${state.partner2Emoji || '🧑🏻'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="font-bold text-slate-600">Tempel Data Tabel Excel (Tahun ${yr})</label>
+              <label class="text-[11px] font-extrabold text-sky-700 hover:underline cursor-pointer">
+                📂 Atau Pilih File .xlsx/.csv
+                <input type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileUpload(event)" class="hidden" />
+              </label>
             </div>
-            <div class="col-span-3">
-              <label class="font-bold text-slate-600 block mb-1">Nama Orang 2</label>
-              <input type="text" id="nmP2Name" required value="${state.partner2}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold text-slate-800" />
-            </div>
+            <textarea id="impPasteArea" rows="6" placeholder="Contoh hasil Copy-Paste dari Excel:&#10;Januari	Kost	Rp 2.300.000&#10;	Daily	Rp 2.000.000&#10;	Shopee	Rp 6.403.105" class="w-full p-3 rounded-xl border border-slate-200 font-mono text-[11px] bg-slate-50 focus:bg-white focus:outline-none focus:border-emerald-500"></textarea>
           </div>
 
-          <div class="grid grid-cols-4 gap-2">
-            <div>
-              <label class="font-bold text-slate-600 block mb-1">Emoji</label>
-              <input type="text" id="nmCombEmoji" required maxlength="4" value="${state.combinedEmoji || '💑'}" class="w-full p-2.5 rounded-xl border border-slate-200 text-center text-base" />
-            </div>
-            <div class="col-span-3">
-              <label class="font-bold text-slate-600 block mb-1">Label Tab Gabungan</label>
-              <input type="text" id="nmCombLabel" required value="${state.combinedLabel || 'Gabungan'}" class="w-full p-2.5 rounded-xl border border-slate-200 font-extrabold text-slate-800" />
-            </div>
-          </div>
-
-          <div class="pt-1 border-t border-slate-100 space-y-2">
-            <div class="flex items-center justify-between">
-              <label class="font-bold text-slate-600">Label Periode Tahun</label>
-              <button type="button" onclick="closeModal(); openAddYearModal();" class="text-[11px] font-extrabold text-emerald-600 hover:underline">+ Tambah Tahun Baru</button>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
-              ${yearsList.map(yr => `
-                <div>
-                  <span class="text-[10px] text-slate-400 block mb-0.5">Tahun ${yr}</span>
-                  <input type="text" data-year-label="${yr}" required value="${getYearDisplayLabel(yr)}" class="w-full p-2.5 rounded-xl border border-slate-200 font-bold text-slate-800" />
-                </div>
-              `).join('')}
-            </div>
-          </div>
-
-          <div class="flex gap-2 pt-2">
-            <button type="button" onclick="resetNamingDefaults()" class="px-3.5 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">Reset Default</button>
-            <button type="submit" class="flex-1 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm">Simpan Penamaan</button>
-          </div>
+          <button type="submit" class="w-full py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-sm">
+            Proses & Masukkan ke Tahun ${yr}
+          </button>
         </form>
       `);
     };
 
-    window.submitNamingSettings = function (e) {
+    window.handleExcelFileUpload = function (e) {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (typeof XLSX === 'undefined') {
+        showToast('Library Excel belum termuat, gunakan Copy-Paste ya.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function (evt) {
+        try {
+          const wb = XLSX.read(evt.target.result, { type: 'array' });
+          const firstSheet = wb.Sheets[wb.SheetNames[0]];
+          const tsv = XLSX.utils.sheet_to_csv(firstSheet, { FS: '\t' });
+          document.getElementById('impPasteArea').value = tsv;
+          showToast(`Sheet "${wb.SheetNames[0]}" berhasil dibaca! Klik Proses.`);
+        } catch (err) {
+          showToast('Gagal membaca file Excel.');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    };
+
+    window.submitExcelPaste = function (e) {
       e.preventDefault();
-      const oldP1 = state.partner1;
-      const oldP2 = state.partner2;
-
-      const newTitle = document.getElementById('nmAppTitle').value.trim() || 'Tabungan Ber-2';
-      const newSubtitle = document.getElementById('nmAppSubtitle').value.trim() || 'Mode Lokal • Gaji Tgl 25 Bln Lalu';
-      const newP1Emoji = document.getElementById('nmP1Emoji').value.trim() || '👩🏻';
-      const newP1 = document.getElementById('nmP1Name').value.trim() || 'Rizka';
-      const newP2Emoji = document.getElementById('nmP2Emoji').value.trim() || '🧑🏻';
-      const newP2 = document.getElementById('nmP2Name').value.trim() || 'Ayang';
-      const newCombEmoji = document.getElementById('nmCombEmoji').value.trim() || '💑';
-      const newCombLabel = document.getElementById('nmCombLabel').value.trim() || 'Gabungan';
-
-      // Migrasi kepemilikan data lama agar transaksi & cicilan tetap terhubung ke nama baru
-      if (oldP1 !== newP1 || oldP2 !== newP2) {
-        state.transactions.forEach(t => {
-          if (t.owner === oldP1) t.owner = newP1;
-          else if (t.owner === oldP2) t.owner = newP2;
-        });
-        state.loans.forEach(l => {
-          if (l.owner === oldP1) l.owner = newP1;
-          else if (l.owner === oldP2) l.owner = newP2;
-        });
-        if (state.activeUser === oldP1) state.activeUser = newP1;
-        else if (state.activeUser === oldP2) state.activeUser = newP2;
-        else state.activeUser = newP1;
-
-        if (state.viewMode === oldP1) state.viewMode = newP1;
-        else if (state.viewMode === oldP2) state.viewMode = newP2;
+      const rawText = document.getElementById('impPasteArea').value;
+      if (!rawText || !rawText.trim()) {
+        showToast('Tempel dulu data dari Excel-nya ya!');
+        return;
       }
 
-      state.appTitle = newTitle;
-      state.appSubtitle = newSubtitle;
-      state.partner1Emoji = newP1Emoji;
-      state.partner1 = newP1;
-      state.partner2Emoji = newP2Emoji;
-      state.partner2 = newP2;
-      state.combinedEmoji = newCombEmoji;
-      state.combinedLabel = newCombLabel;
+      const tableType = document.getElementById('impTableType').value;
+      const defaultOwner = document.getElementById('impOwner').value;
+      const yr = Number(state.selectedYear);
 
-      if (!state.yearLabels) state.yearLabels = {};
-      document.querySelectorAll('[data-year-label]').forEach(inp => {
-        const yrKey = inp.dataset.yearLabel;
-        state.yearLabels[yrKey] = inp.value.trim() || getYearDisplayLabel(yrKey);
-      });
+      const lines = rawText.split(/\r?\n/).filter(line => line.trim().length > 0);
+      let importedCount = 0;
+      let currentMonth = state.selectedMonth;
+
+      if (tableType === 'loan') {
+        lines.forEach(line => {
+          const cols = line.split('\t').map(c => c.trim());
+          // Lewati baris header seperti "Tanggal Pinjam"
+          if (!cols[0] || /tanggal|angsuran|platform/i.test(cols[0])) return;
+
+          const startDate = formatExcelDateValue(cols[0]);
+          const dueDate = formatExcelDateValue(cols[1]);
+          const tenor = parseInt(cols[2], 10) || 1;
+          // Tangani kolom Nilai & Per Bulan (baik dengan kolom "Rp" terpisah maupun menyatu)
+          const numericCols = cols.slice(3).map(parseRupiahCell).filter(n => n > 0);
+          const totalVal = numericCols[0] || 0;
+          const monthlyVal = numericCols[1] || Math.round(totalVal / tenor);
+          // Cari nama platform (teks non-angka setelah kolom tenor)
+          const textCols = cols.slice(3).filter(c => c && !/^rp$/i.test(c) && parseRupiahCell(c) === 0);
+          const platform = textCols[0] || 'Paylater';
+          const extraNote = textCols.slice(1).join(' ').trim();
+
+          if (monthlyVal > 0 || totalVal > 0) {
+            const isPartner2Note = /ayang/i.test(extraNote);
+            state.loans.push({
+              id: 'ln_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              date: startDate,
+              dueDate: dueDate,
+              tenor: tenor,
+              total: totalVal,
+              monthly: monthlyVal,
+              platform: platform,
+              status: isPartner2Note ? 'excluded' : 'counted',
+              owner: isPartner2Note ? state.partner2 : defaultOwner,
+              note: extraNote,
+              paidCount: 0
+            });
+            importedCount++;
+          }
+        });
+      } else {
+        lines.forEach(line => {
+          const cols = line.split('\t').map(c => c.trim());
+          // Lewati baris header tabel
+          if (cols.some(c => /^bulan$|^deskripsi$|^nilai$/i.test(c))) return;
+
+          const detectedMonth = normalizeMonthCell(cols[0]);
+          if (detectedMonth) {
+            currentMonth = detectedMonth;
+          }
+
+          // Cari deskripsi & nominal di sisa kolom (antisipasi kolom "Rp" yang terpisah di Excel)
+          const restCols = cols.slice(1).filter(c => c && !/^rp$/i.test(c));
+          if (restCols.length === 0) return;
+
+          let desc = '';
+          let amount = 0;
+
+          for (let i = restCols.length - 1; i >= 0; i--) {
+            const parsedNum = parseRupiahCell(restCols[i]);
+            if (parsedNum > 0 && amount === 0) {
+              amount = parsedNum;
+            } else if (!desc && parsedNum === 0) {
+              desc = restCols[i];
+            }
+          }
+
+          if (!desc && tableType === 'income') {
+            desc = `Gaji ${getPaydayLabel(yr, MONTHS.indexOf(currentMonth))}`;
+          }
+
+          if (desc && amount > 0) {
+            state.transactions.push({
+              id: 'tx_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+              year: yr,
+              month: currentMonth,
+              type: tableType,
+              desc: desc,
+              amount: amount,
+              owner: defaultOwner,
+              fundSource: 'Utama'
+            });
+            importedCount++;
+          }
+        });
+      }
+
+      if (importedCount === 0) {
+        showToast('Tidak ada baris valid terbaca. Pastikan menyalin kolom Bulan, Deskripsi & Nilai.');
+        return;
+      }
 
       saveState();
-      updateHeaderUI();
       closeModal();
-      showToast('Penamaan & label berhasil diperbarui!');
+      showToast(`Berhasil mengimpor ${importedCount} baris dari Excel!`);
       render();
     };
 
